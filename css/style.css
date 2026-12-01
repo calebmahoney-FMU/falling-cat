@@ -585,3 +585,16 @@ section.folded #controls, section.folded #neutral, section.folded #keys-hint, se
   body:not(.touch-play) #panel details { margin: 2px 0; }
   body:not(.touch-play) #panel section:last-of-type details + details { margin-top: 0; }
 }
+
+/* ---------- landing report: in the free strip at the top, between the left-hand boxes and the plots ---------- */
+/* (computers) It is centred in the gap between the time bar / lesson card on the left and the plots or the
+   side panel on the right, sized to its text, so it never covers the controls, the graphs or the cat below it. */
+@media (min-width: 761px) {
+  body:not(.touch-play) #banner, body:not(.touch-play).in-lesson #banner {
+    top: 8px; left: 164px; right: 344px; transform: none; margin: 0 auto; width: fit-content; min-width: 0;
+    max-width: none; padding: 10px 16px; }
+  body:not(.touch-play).plots-on #banner { right: 534px; }
+  body:not(.touch-play).in-lesson #banner { left: calc(min(360px, 44%) + 24px); }
+  body:not(.touch-play) #banner-title { font-size: 20px; }
+  body:not(.touch-play) #banner-text { font-size: 12.5px; line-height: 1.45; margin: 4px 0 8px; }
+}
