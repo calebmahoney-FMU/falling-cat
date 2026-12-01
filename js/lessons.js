@@ -37,7 +37,14 @@ FC.lessons = (function () {
   const beginLandings = (api, mem) => { mem.from = api.landings.length; };
   const J1 = (api) => FC.model0.eigenSym(api.st.J).values[0]; // smallest principal moment: about the (near) long axis
   const rolled = (api) => 180 - Math.abs(FC.sim.rollError(api.game.R)) / deg; // a cat dropped upside down: how far it has turned over
-  const legsText = (s) => `front legs ${s.front < 0.2 ? "tucked" : s.front > 0.8 ? "spread" : "half"}, back ${s.back < 0.2 ? "tucked" : s.back > 0.8 ? "spread" : "half"}`;
+  // Exact targets are forgiving: a slider or key is hard to stop on one number, so "back to 0" counts
+  // anywhere within TOL (6°) of it, and legs count as tucked below 25% and spread above 75%.
+  // "d° or more" targets are kept as asked.
+  const TOL = 6 * deg;
+  const near0 = (x) => Math.abs(x) <= TOL;
+  const atLeast = (x, d) => x >= (d - 0.5) * deg; // "d° or more" stays as asked (a value shown as d° counts)
+  const tucked = (x) => x < 0.25, spread = (x) => x > 0.75;
+  const legsText = (s) => `front legs ${tucked(s.front) ? "tucked" : spread(s.front) ? "spread" : "half"}, back ${tucked(s.back) ? "tucked" : spread(s.back) ? "spread" : "half"}`;
 
   // Lesson 4: one Model 0 loop per step. A loop counts once the body has been folded and twisted at the same
   // time and is back at the start shape; its turn is the rotation since the step began (body frame), and it
@@ -51,13 +58,13 @@ FC.lessons = (function () {
         const s = api.s, total = `${f(FC.m3.v.norm(api.net()) / deg)}° so far`;
         if (mem.warn) return `${mem.warn} · ${total}`;
         const next = !mem.corner ? (Math.abs(s.alpha) < 60 * deg ? "fold the leg (α to ±90°)" : "twist (ψ to ±180°)")
-          : Math.abs(s.alpha) > 2 * deg ? "unfold the leg (α to 0)" : "untwist (ψ to 0)";
+          : !near0(s.alpha) ? "unfold the leg (α to 0)" : "untwist (ψ to 0)";
         return `Now: ${next} · ${total}`;
       },
       check(api, mem) {
         const s = api.s;
         if (Math.abs(s.alpha) >= 60 * deg && Math.abs(s.psi) >= 60 * deg) { mem.corner = true; mem.warn = ""; }
-        if (!mem.corner || Math.abs(s.psi) > 2 * deg || Math.abs(s.alpha) > 2 * deg) return false;
+        if (!mem.corner || !near0(s.psi) || !near0(s.alpha)) return false;
         mem.corner = false;
         const r = turnSince(api, mem.R0), turn = FC.m3.v.norm(r) / deg;
         if (mem.axis && FC.m3.v.dot(r, mem.axis) < 0) { mem.warn = "That loop ran backwards (twist came first) and undid a turn"; mem.R0 = api.game.R.slice(); return false; }
@@ -113,7 +120,7 @@ FC.lessons = (function () {
       steps: [
         { text: "Fold the leg forward: leg angle <var>α</var> to 80° or more.", status: (api) => `α = ${f(api.s.alpha / deg)}°`,
           check(api, mem) {
-            if (api.s.alpha < 80 * deg || Math.abs(api.s.beta) > deg) return false;
+            if (!atLeast(api.s.alpha, 80) || !near0(api.s.beta)) return false;
             mem.J1 = J1(api); mem.d1 = Math.hypot(api.st.conf.bodies[2].p[1], api.st.conf.bodies[2].p[2]); return true;
           } },
       ],
@@ -139,9 +146,9 @@ FC.lessons = (function () {
       setup(api) { api.useModel0(0.3); api.fx.ghost(true); api.fx.arrows(true); },
       steps: [
         { text: "Twist: <var>ψ</var> to +90° or more.", status: (api) => `ψ = ${f(api.s.psi / deg)}°`,
-          check(api, mem) { if (api.s.psi < 89.5 * deg || Math.abs(api.s.beta) > deg) return false; mem.psi = api.s.psi; mem.net = api.net()[0]; return true; } },
+          check(api, mem) { if (!atLeast(api.s.psi, 90) || !near0(api.s.beta)) return false; mem.psi = api.s.psi; mem.net = api.net()[0]; return true; } },
         { text: "Untwist: <var>ψ</var> back to 0.", status: (api) => `ψ = ${f(api.s.psi / deg)}°`,
-          check(api, mem) { if (Math.abs(api.s.psi) > 0.5 * deg) return false; mem.back = FC.m3.v.norm(api.net()); return true; } },
+          check(api, mem) { if (!near0(api.s.psi)) return false; mem.back = FC.m3.v.norm(api.net()); return true; } },
       ],
       // Angular momentum along the body: the front half is the front cylinder plus the leg hinged to it (bodies 0 and 2).
       viz(api, mem) {
@@ -163,13 +170,13 @@ FC.lessons = (function () {
       goal: "Get back to the starting shape, but turned.", math: "geometry",
       setup(api) { api.useModel0(0.3); api.fx.ghost(true); },
       steps: [
-        { text: "Fold the leg: <var>α</var> ≥ 80°.", status: (api) => `α = ${f(api.s.alpha / deg)}°`, check: (api) => api.s.alpha >= 80 * deg },
-        { text: "Twist: <var>ψ</var> ≥ 110°.", status: (api) => `ψ = ${f(api.s.psi / deg)}°`, check: (api) => api.s.psi >= 110 * deg },
-        { text: "Unfold the leg: <var>α</var> back to 0.", status: (api) => `α = ${f(api.s.alpha / deg)}°`, check: (api) => Math.abs(api.s.alpha) <= 1 * deg },
+        { text: "Fold the leg: <var>α</var> ≥ 80°.", status: (api) => `α = ${f(api.s.alpha / deg)}°`, check: (api) => atLeast(api.s.alpha, 80) },
+        { text: "Twist: <var>ψ</var> ≥ 110°.", status: (api) => `ψ = ${f(api.s.psi / deg)}°`, check: (api) => atLeast(api.s.psi, 110) },
+        { text: "Unfold the leg: <var>α</var> back to 0.", status: (api) => `α = ${f(api.s.alpha / deg)}°`, check: (api) => near0(api.s.alpha) },
         { text: "Untwist: <var>ψ</var> back to 0.", status: (api) => `ψ = ${f(api.s.psi / deg)}°`,
           check(api, mem) {
             const s = api.s;
-            if (Math.abs(s.psi) > 0.5 * deg || Math.abs(s.alpha) > 0.5 * deg || Math.abs(s.beta) > 0.5 * deg) return false;
+            if (!near0(s.psi) || !near0(s.alpha) || !near0(s.beta)) return false;
             mem.turn = FC.m3.v.norm(api.net()) / deg; return true;
           } },
       ],
@@ -202,17 +209,17 @@ FC.lessons = (function () {
       },
       steps: [
         { text: "Tuck the front legs <kbd>Z</kbd>, keep the back legs spread <kbd>V</kbd>.", short: "Tuck the front legs, back legs spread.",
-          status: (api) => legsText(api.game.shape), check: (api) => api.game.shape.front < 0.2 && api.game.shape.back > 0.8 },
+          status: (api) => legsText(api.game.shape), check: (api) => tucked(api.game.shape.front) && spread(api.game.shape.back) },
         { text: "Twist all the way <kbd>E</kbd> or <kbd>Q</kbd>.", short: "Twist all the way.",
           status: (api) => `twist ${f(api.game.shape.twist / deg)}°`,
-          check: (api) => Math.abs(api.game.shape.twist) >= 150 * deg && api.game.shape.front < 0.2 },
+          check: (api) => atLeast(Math.abs(api.game.shape.twist), 150) && tucked(api.game.shape.front) },
         { text: "Swap legs: spread the front <kbd>X</kbd>, tuck the back <kbd>C</kbd>.", short: "Swap legs: front out, back tucked.",
-          status: (api) => legsText(api.game.shape), check: (api) => api.game.shape.front > 0.8 && api.game.shape.back < 0.2 },
+          status: (api) => legsText(api.game.shape), check: (api) => spread(api.game.shape.front) && tucked(api.game.shape.back) },
         { text: "Untwist back to 0.", short: "Untwist back to 0.", status: (api) => `twist ${f(api.game.shape.twist / deg)}°`,
-          check(api, mem) { if (Math.abs(api.game.shape.twist) > 5 * deg) return false; mem.cycle = rolled(api) - mem.r0; return true; } },
+          check(api, mem) { if (!near0(api.game.shape.twist)) return false; mem.cycle = rolled(api) - mem.r0; return true; } },
         { text: "Repeat, following the coach, until your feet point down.", short: "Repeat until your feet point down.",
           status: (api) => `${f(180 - rolled(api))}° to go`,
-          check: (api) => rolled(api) >= 160 && Math.abs(api.game.shape.twist) < 10 * deg },
+          check: (api) => rolled(api) >= 160 && Math.abs(api.game.shape.twist) < 2 * TOL },
       ],
       // the half with tucked legs (the light one) glows
       frame(api) { const s = api.game.shape; api.fx.glow(Math.abs(s.front - s.back) > 0.4 ? (s.front < s.back ? 0 : 1) : null); },
