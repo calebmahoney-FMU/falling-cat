@@ -269,11 +269,18 @@ FC.lessons = (function () {
         { short: "Switch Model to B (rigid legs), drop again.", text: "Switch the Model to <b>B</b> (rigid legs) in the panel and drop again.", begin: beginLandings,
           check(api, mem) { const l = newLandings(api, mem).find((x) => x.model === "B" && x.mode === "watch" && Math.abs(x.height - 3) < 0.01); if (l) mem.b = l; return !!l; } },
       ],
+      // The bars, then where each number comes from: the body slows steadily over the stopping distance d,
+      // so a = v²/(2d) and the ground pushes with F = m(g + a), i.e. F / mg = 1 + v²/(2gd) body weights.
       viz(api, mem) {
-        const items = [];
-        if (mem.c) items.push({ label: "C: knees", value: mem.c.impact, color: "#1baf7a" });
-        if (mem.b) items.push({ label: "B: rigid", value: mem.b.impact, color: "#ef5d5d" });
-        return items.length ? viz.bars(items) : `<div class="lv-label">Hit on landing</div><div class="lv-note">Drop to see it.</div>`;
+        const items = [], rows = [], G = 9.81;
+        // enough digits that the sum checks out by hand
+        const row = (name, l) => `<div class="lv-eq-row"><b>${name}</b> 1 + ${l.v.toFixed(2)}² / (2 × ${G} × ${l.d.toFixed(3)}) = <b>${f(l.impact)}×</b>
+          <span>hit at ${l.v.toFixed(1)} m/s, stopped over ${f(100 * l.d)} cm</span></div>`;
+        if (mem.c) { items.push({ label: "C: knees", value: mem.c.impact, color: "#1baf7a" }); rows.push(row("C:", mem.c)); }
+        if (mem.b) { items.push({ label: "B: rigid", value: mem.b.impact, color: "#ef5d5d" }); rows.push(row("B:", mem.b)); }
+        const eq = `<div class="lv-eq">Force from the ground ÷ body weight:<div class="lv-eq-main"><var>F</var> / <var>mg</var> = 1 + <var>v</var>² / (2<var>g d</var>)</div>
+          <var>v</var> = landing speed, <var>d</var> = stopping distance (how far the body sinks while the legs give)</div>`;
+        return items.length ? viz.bars(items) + eq + rows.join("") : `<div class="lv-label">Hit on landing</div><div class="lv-note">Drop to see it.</div>` + eq;
       },
       takeaway: (api, mem) => `Both cats hit the ground at the same speed, but folding knees stopped the body over ${f(100 * mem.c.d)} cm instead of
         ${f(100 * mem.b.d)} cm, so the hit was <b>${f(mem.b.impact / mem.c.impact)}× gentler</b> (${f(mem.c.impact)}× vs ${f(mem.b.impact)}× body weight).`,
