@@ -49,6 +49,7 @@ FC.Controls = class {
         this.els[c.key] = { c, valEl: wrap.querySelector(".ctrl-head b"), input, toUi };
       }
       wrap.dataset.key = c.key;
+      wrap.dataset.tip = `Keys: ${c.hint}`; // hover bubble on computers (the hint line itself is hidden there)
       wrap.addEventListener("pointerdown", () => this.select(c.key)); // touching a slider also picks it for the keys
       this.container.appendChild(wrap);
     }

@@ -53,12 +53,18 @@
     rightedAt: null, // Watch mode: when the cat first came within 15° of upright
   };
 
-  const MODE_INFO = {
+  const MODE_INFO = { // also the hover bubbles on the mode buttons (set below)
     challenge: "You are the cat. Beat 8 levels, each with less time to turn over.",
     free: "You are the cat. Pick the drop height, slow motion and start yourself.",
     float: "You are the cat, floating with no gravity and no clock. Learn the moves.",
     watch: "You set how the cat starts: its tilt, its pose and the drop. The cat decides how to land.",
   };
+  document.querySelectorAll("#mode-seg [data-mode]").forEach((b) => (b.dataset.tip = MODE_INFO[b.dataset.mode]));
+  // Watch mode's "Starting pose" heading opens and closes its sliders.
+  $("body-title").addEventListener("click", () => {
+    const sec = $("controls").closest("section");
+    if (sec.classList.contains("foldable")) sec.classList.toggle("folded");
+  });
 
   const store = {
     get(k, d) { try { const x = localStorage.getItem("fallingcat." + k); return x === null ? d : JSON.parse(x); } catch { return d; } },
@@ -747,6 +753,10 @@
     $("demo").classList.toggle("mode-hidden", watch || !game.model.autopilot); // nothing to demonstrate for Model 0
     $("drop").firstChild.textContent = watch ? "Drop the cat " : "Drop ";
     $("body-title").textContent = watch ? "Starting pose" : "Your body";
+    // Watch mode: the starting-pose sliders fold away (click the heading to open them), so the panel fits.
+    const bodySec = $("controls").closest("section");
+    if (bodySec.dataset.mode !== game.mode) { bodySec.dataset.mode = game.mode; bodySec.classList.toggle("folded", watch); }
+    bodySec.classList.toggle("foldable", watch);
     $("body-note").textContent = watch ? "How the cat is held before it's dropped. Once falling, the cat takes over." : "";
     $("roll-out").textContent = `${$("roll").value}° ${rollName(+$("roll").value)}`;
     // Whether a pitch tips the nose up or down depends on whether the cat starts upside down.

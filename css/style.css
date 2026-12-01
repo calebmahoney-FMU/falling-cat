@@ -540,3 +540,48 @@ body.touch-play #touchpad { justify-content: center; }
   background: rgba(18, 21, 28, 0.86); border-color: var(--line); color: var(--muted); }
 .pl-all:hover { color: var(--text); }
 .pl-all.on { border-color: var(--accent); color: var(--accent); }
+
+/* ---------- side panel fits the window on computers ---------- */
+/* Hover bubbles carry the longer descriptions (js/tips.js); a dotted underline marks what has one. */
+#tip { position: fixed; z-index: 50; max-width: 280px; padding: 8px 10px; border-radius: 8px; pointer-events: none;
+  background: rgba(18, 21, 28, 0.97); border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  color: #d6dbe4; font-size: 12.5px; line-height: 1.4; }
+#tip[hidden] { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  #model-desc, #mode-desc, #strategy-note, #body-note, #keys-hint, #zerog-note, #controls .ctrl-hint { display: none; }
+  .has-tip { cursor: help; }
+  label.has-tip, h2.has-tip { text-decoration: underline dotted rgba(255, 255, 255, 0.35); text-underline-offset: 3px; }
+}
+/* One line per setting: label, control, value. */
+@media (min-width: 761px) {
+  body:not(.touch-play) #panel .field:has(> input[type=range]) { display: grid; grid-template-columns: 100px 1fr 82px;
+    align-items: center; column-gap: 8px; margin: 3px 0; }
+  body:not(.touch-play) #panel .field:has(> input[type=range]) > input { order: 2; margin: 0; }
+  body:not(.touch-play) #panel .field:has(> input[type=range]) > output { order: 3; float: none; text-align: right; font-size: 11.5px; }
+  body:not(.touch-play) #panel .field:has(> select) { display: grid; grid-template-columns: 100px 1fr; align-items: center; column-gap: 8px; margin: 4px 0; }
+  body:not(.touch-play) #panel .field:has(> select) > select { margin: 0; }
+  body:not(.touch-play) #controls .ctrl:has(> input[type=range]) { display: grid; grid-template-columns: 100px 1fr 58px;
+    align-items: center; column-gap: 8px; margin: 3px 0; }
+  body:not(.touch-play) #controls .ctrl:has(> input[type=range]) > .ctrl-head { display: contents; }
+  body:not(.touch-play) #controls .ctrl:has(> input[type=range]) > input { order: 2; margin: 0; }
+  body:not(.touch-play) #controls .ctrl:has(> input[type=range]) > .ctrl-head > b { order: 3; text-align: right; font-size: 12px; }
+  body:not(.touch-play) #controls .ctrl:has(> input[type=range]) > .ctrl-head > span { font-size: 12.5px; color: var(--muted); }
+  body:not(.touch-play) #controls .dial { width: 84px; height: 84px; }
+  body:not(.touch-play) #controls .dial-wrap { margin-top: 0; }
+  body:not(.touch-play) #panel section { padding: 6px 0; }
+}
+/* Watch mode: "Starting pose" opens and closes with a click on its heading */
+section.foldable #body-title { cursor: pointer; }
+section.foldable #body-title::after { content: " ▾"; color: var(--muted); }
+section.foldable.folded #body-title::after { content: " ▸ (click to set)"; text-transform: none; letter-spacing: 0; font-weight: 400; }
+section.folded #controls, section.folded #neutral, section.folded #keys-hint, section.folded #body-note { display: none; }
+@media (min-width: 761px) {
+  /* "Straighten out" sits on the "Your body" heading's line; a smaller bend dial; tighter folded sections */
+  body:not(.touch-play) #controls { margin-top: 2px; }
+  body:not(.touch-play) section:has(> #controls) { position: relative; }
+  body:not(.touch-play) section:has(> #controls) > #neutral { position: absolute; top: 2px; right: 0; margin: 0; padding: 2px 8px; font-size: 12px; }
+  body:not(.touch-play) section.folded:has(> #controls) > #neutral { display: none; }
+  body:not(.touch-play) #controls .dial { width: 72px; height: 72px; }
+  body:not(.touch-play) #panel details { margin: 2px 0; }
+  body:not(.touch-play) #panel section:last-of-type details + details { margin-top: 0; }
+}
