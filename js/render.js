@@ -531,8 +531,24 @@ FC.Renderer = class {
       mk.turn.position.copy(com);
       mk.turn.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), V(m.axis).normalize());
       mk.turnMat.opacity = 0.2 + 0.4 * Math.min(1, m.turnStrength ?? 1);
-      label(mk.turnLabel, `turning ${Math.round(m.speed)}°/s`);
+      label(mk.turnLabel, `ω ${Math.round(m.speed)}°/s`);
     }
+    // Moment of inertia: for each part, a ring around the long axis of radius k = √(I/m) (radius of gyration),
+    // level with the part; the ring grows when mass moves away from the axis (e.g. a leg unfolds)
+    (m.inertia || []).forEach((q, i) => {
+      const ring = mk.I[i], lab = mk.Ilabels[i], k = Math.max(0.01, Math.min(0.4, q.k));
+      ring.visible = lab.visible = true;
+      if (Math.abs(k - (ring.userData.k || 0)) > 0.002) { // rebuild only when the radius changes
+        ring.userData.k = k; ring.geometry.dispose(); ring.geometry = new THREE.TorusGeometry(k, 0.0028, 6, 64);
+      }
+      ring.material.color.set(q.color); lab.material.opacity = 0.8;
+      const ax = V(q.axis).normalize();
+      ring.position.copy(V(q.center)); ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), ax);
+      const side = new THREE.Vector3(0, -1, 0).addScaledVector(ax, ax.y).normalize(); // below the ring, clear of the momentum labels
+      lab.position.copy(V(q.center)).addScaledVector(side, k + 0.05);
+      label(lab, q.name, q.color);
+    });
+    for (let i = (m.inertia || []).length; i < mk.I.length; i++) mk.I[i].visible = mk.Ilabels[i].visible = false;
     // Angular momentum: one arrow along the body for each of the plot's two parts (a short stub when ~0)
     m.parts.forEach((p, i) => {
       const a = mk.L[i], len = 0.05 + 0.22 * Math.min(1, p.size), dir = V(p.dir).normalize();
@@ -543,13 +559,14 @@ FC.Renderer = class {
       label(mk.Llabels[i], p.name, p.color);
     });
     for (let i = m.parts.length; i < mk.L.length; i++) mk.L[i].visible = mk.Llabels[i].visible = false;
-    // m.show (a Set of "tilt", "speed", "L"): only those plots' markers
+    // m.show (a Set of "I", "speed", "L", and "tilt" if asked for): only those plots' markers
     if (m.show) {
       const tiltOn = m.show.has("tilt");
       mk.up.visible = mk.back.visible = mk.upLabel.visible = mk.tiltLabel.visible = tiltOn;
       mk.arc.visible = mk.arc.visible && tiltOn;
       mk.turn.visible = mk.turn.visible && m.show.has("speed");
       if (!m.show.has("L")) mk.L.forEach((a, i) => (a.visible = mk.Llabels[i].visible = false));
+      if (!m.show.has("I")) mk.I.forEach((r, i) => (r.visible = mk.Ilabels[i].visible = false));
     }
 
     function label(sprite, text, color) {
@@ -622,9 +639,11 @@ FC.Renderer = class {
     top(turn);
     // angular momentum
     const L = [arrow(0xf29a3a), arrow(0x5fb3f0)], Llabels = [sprite("#f29a3a"), sprite("#5fb3f0")];
-    group.add(up, back, arc, upLabel, tiltLabel, turn, ...L, ...Llabels);
+    // moment of inertia rings (radius set each frame)
+    const I = [0, 1].map(() => top(new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.0028, 6, 64), mat(0xffffff)))), Ilabels = [sprite("#f29a3a"), sprite("#5fb3f0")];
+    group.add(up, back, arc, upLabel, tiltLabel, turn, ...L, ...Llabels, ...I, ...Ilabels);
     this.scene.add(group);
-    return { group, up, upLabel, back, arc, tiltLabel, turn, turnLabel, turnMat: cm, L, Llabels };
+    return { group, up, upLabel, back, arc, tiltLabel, turn, turnLabel, turnMat: cm, L, Llabels, I, Ilabels };
   }
 
   // Build the cat visual for a model whose geometry() returns body segments.

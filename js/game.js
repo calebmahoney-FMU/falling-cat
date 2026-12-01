@@ -1003,21 +1003,23 @@
     // Shown only once there is something to plot (not while setting up a drop).
     const want = $("plots-on").checked && !menu.open;
     if (want && (game.phase === "falling" || game.phase === "float")) {
-      // Tilt: angle between the body's up (its z axis, along the back; world-up when upright) and world up.
-      // With R the body→world rotation (row-major), the world-up (y) part of the body's z axis is R[5].
-      const tilt = Math.acos(Math.max(-1, Math.min(1, game.R[5]))) / deg;
-      const O = game.Omega || [0, 0, 0], speed = Math.hypot(O[0], O[1], O[2]) / deg; // |Ω⃗|, °/s
-      // Angular momentum along the body's long axis x̂, about the centre of mass, split two ways:
-      // front half vs back half (by where each body's centre of mass sits, x > 0 = front), and
-      // body vs legs. The plot shows whichever pair is doing the work: in a mirror-symmetric move
-      // (bend and twist) each half's legs cancel its own spin, so front and back are both ~0.
+      const O = game.Omega || [0, 0, 0], speed = Math.hypot(O[0], O[1], O[2]) / deg; // angular velocity |ω⃗|, °/s
+      // Angular momentum along the body's long axis x̂, about the centre of mass, and moment of inertia about
+      // that same axis, split two ways: front half vs back half (by where each body's centre of mass sits,
+      // x > 0 = front), and body vs legs. The plots show whichever pair is doing the work: in a mirror-symmetric
+      // move (bend and twist) each half's legs cancel its own spin, so front and back are both ~0.
+      // I about the axis = x̂ᵀ I_C x̂ (the body's own inertia tensor, cat frame) + m (r_y² + r_z²) (parallel axis).
       const st = FC.physics.state(game.model, game.shape, game.sdot || {});
       let front = 0, back = 0, body = 0, legs = 0;
+      const I = { fb: [0, 0], bl: [0, 0] };
       for (const b of st.bodies) {
-        if (b.r[0] >= 0) front += b.L[0]; else back += b.L[0];
-        if (/leg/.test(b.part || "")) legs += b.L[0]; else body += b.L[0];
+        const Ix = (b.IC ? b.IC[0] : 0) + b.m * (b.r[1] * b.r[1] + b.r[2] * b.r[2]);
+        const f = b.r[0] >= 0, leg = /leg/.test(b.part || "");
+        if (f) front += b.L[0]; else back += b.L[0];
+        if (leg) legs += b.L[0]; else body += b.L[0];
+        I.fb[f ? 0 : 1] += Ix; I.bl[leg ? 1 : 0] += Ix;
       }
-      plots.push({ t: game.clock, tilt, speed, fb: [front, back], bl: [body, legs], total: st.L[0] });
+      plots.push({ t: game.clock, speed, fb: [front, back], bl: [body, legs], total: st.L[0], I });
     }
     const show = want && plots.samples.length > 0;
     $("plots").hidden = !show;
@@ -1051,16 +1053,27 @@
     const inPart = (b, i) => (pair === "fb" ? (b.r[0] >= 0) === (i === 0) : /leg/.test(b.part || "") === (i === 1));
     const S = plots.samples, maxL = Math.max(1e-6, ...S.map((p) => Math.max(Math.abs(p[pair][0]), Math.abs(p[pair][1]))));
     const x = col(0);
-    const parts = momentumArrows ? [] : [0, 1].map((i) => {
-      let m = 0, L = 0; const c = [0, 0, 0];
-      for (const b of st.bodies) if (inPart(b, i)) { m += b.m; L += b.L[0]; for (let k = 0; k < 3; k++) c[k] += b.m * b.r[k]; }
+    const info = [0, 1].map((i) => {
+      let m = 0, L = 0, I = 0; const c = [0, 0, 0];
+      for (const b of st.bodies) if (inPart(b, i)) {
+        m += b.m; L += b.L[0]; for (let k = 0; k < 3; k++) c[k] += b.m * b.r[k];
+        I += (b.IC ? b.IC[0] : 0) + b.m * (b.r[1] * b.r[1] + b.r[2] * b.r[2]); // about the long axis through the centre of mass
+      }
       if (Math.abs(L) > 1e-9) markHold.sign[i] = L >= 0 ? 1 : -1;
       markHold.L[i] = Math.max(Math.abs(L), markHold.L[i] * fade);
-      const pos = v.add(game.pos, mv(R, v.scale(c, 1 / Math.max(m, 1e-9))));
-      return { pos, dir: v.scale(x, markHold.sign[i]), size: markHold.L[i] / maxL, color: plots.C[i === 0 ? "front" : pair === "fb" ? "back" : "legs"], name: names[i] };
+      const cm = v.scale(c, 1 / Math.max(m, 1e-9));
+      return { m, I, cm, L, color: plots.C[i === 0 ? "front" : pair === "fb" ? "back" : "legs"] };
     });
+    // momentum arrows along ±x̂ at each part's centre of mass
+    const parts = momentumArrows ? [] : info.map((p, i) => ({ pos: v.add(game.pos, mv(R, p.cm)), dir: v.scale(x, markHold.sign[i]),
+      size: markHold.L[i] / maxL, color: p.color, name: names[i] }));
+    // inertia rings: a ring around the long axis, level with each part, of radius k = √(I/m) (the radius of
+    // gyration: where the part's whole mass would sit to give the same I), labelled with I
+    const inames = pair === "fb" ? ["front", "back"] : ["body", "legs"];
+    const inertia = info.map((p, i) => ({ center: v.add(game.pos, v.scale(x, p.cm[0])), axis: x, k: Math.sqrt(p.I / Math.max(p.m, 1e-9)),
+      color: p.color, name: `I ${inames[i]} ${(p.I * 1e3).toFixed(1)}` }));
     renderer.setMarkers({ com: game.pos, up: col(2), tilt, axis: markHold.axis ? mv(R, markHold.axis) : null, speed,
-      turnStrength: Math.min(1, markHold.speed / 60), parts, show: which });
+      turnStrength: Math.min(1, markHold.speed / 60), parts, inertia, show: which });
   }
 
   // Model 0: an arrow for each body's angular momentum L_i (world frame), from the body's centre of mass.

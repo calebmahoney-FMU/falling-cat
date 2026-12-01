@@ -1,19 +1,19 @@
-// Live plots on the game screen, kept simple: three small charts against time, for any
+// Live plots on the game screen: the three ideas behind the falling cat, each against time, for any
 // model (Model 0 and the cats), over the last WINDOW seconds of simulated time.
 //
-//   Tilt θ            how far the body is from upright, degrees: the angle between the
-//                     body's "up" (along its back) and straight up. 180° = upside down,
-//                     0° = feet down. A scalar, so one line.
-//   Turning speed |Ω⃗| how fast the body is rotating, degrees per second (the magnitude
-//                     of its angular velocity vector).
-//   Angular momentum  two parts' angular momentum along the body's long axis, L⃗·x̂, and
-//                     their total, which stays at zero: the two parts always mirror each
-//                     other. The pair is front half vs back half, or body vs legs,
-//                     whichever is doing the work (in a mirror-symmetric bend and twist each
-//                     half's legs cancel its own spin, so front and back are both ~0).
+//   Moment of inertia I   each of two parts' moment of inertia about the body's long axis through the
+//                         centre of mass (10⁻³ kg·m²): Σ x̂ᵀ I_C x̂ + m (r_y² + r_z²) over the part's bodies
+//                         (each body's own inertia tensor plus the parallel-axis term). It changes when
+//                         legs fold or spread: mass moves toward or away from the axis.
+//   Angular velocity ω    how fast the body is rotating, |ω⃗| in degrees per second (the body frame's
+//                         angular velocity, i.e. the back half's).
+//   Angular momentum L    the same two parts' angular momentum along the long axis, L⃗·x̂, and their
+//                         total, which stays at zero: the parts always mirror each other (conservation).
+//   The pair of parts is front half vs back half, or body vs legs, whichever is doing the work (in a
+//   mirror-symmetric bend and twist each half's legs cancel its own spin, so front and back are both ~0).
 //
 // Samples are pushed by the game each frame:
-//   { t, tilt (deg), speed (deg/s), fb: [front, back], bl: [body, legs], total } (kg·m²/s).
+//   { t, speed (deg/s), fb: [front, back], bl: [body, legs], total (kg·m²/s), I: { fb: [..], bl: [..] } (kg·m²) }.
 var FC = (globalThis.FC = globalThis.FC || {});
 
 FC.Plots = class {
@@ -21,21 +21,26 @@ FC.Plots = class {
     this.el = container;
     this.WINDOW = 4; // simulated seconds shown
     this.samples = [];
-    // One line per chart: a plain title, a small unit, and (for momentum) a legend; the full meaning is the tooltip.
-    const block = (key, title, unit, full, legend = "") => `<div class="pl-block" data-k="${key}" title="${full}"><div class="pl-head">
-      <span class="pl-title">${title} <span class="pl-unit">${unit}</span></span><div class="pl-legend">${legend}</div></div><canvas></canvas></div>`;
+    // One line per chart: a title, a small unit and a legend; the full meaning is the tooltip.
+    const block = (key, title, unit, full) => `<div class="pl-block" data-k="${key}" title="${full}"><div class="pl-head">
+      <span class="pl-title">${title} <span class="pl-unit">${unit}</span></span><div class="pl-legend"></div></div><canvas></canvas></div>`;
     const tip = " · Tap or click to show it on the body (any combination); point at it for a quick look";
     container.innerHTML = `<button class="pl-all" type="button">Show all on body</button>` +
-      block("tilt", `<i class="pl-sw" style="--c:#ffd36b"></i>Tilt`, "°", "How far the body is from upright: 180° = upside down, 0° = feet down" + tip) +
-      block("speed", `<i class="pl-sw" style="--c:#79e3ff"></i>Turning speed`, "°/s", "How fast the body is rotating (size of its angular velocity)" + tip) +
-      block("L", "Angular momentum", "", "Two parts of the body, along its length: they always cancel, so the total stays 0" + tip);
-    this.cv = {};
-    container.querySelectorAll(".pl-block").forEach((b) => (this.cv[b.dataset.k] = b.querySelector("canvas")));
-    this.legendEl = container.querySelector('[data-k="L"] .pl-legend');
+      block("I", `<i class="pl-sw" style="--c:#c3a6ff"></i>Moment of inertia <var>I</var>`, "10⁻³ kg·m²",
+        "How hard each part is to spin about the body's long axis: mass far from the axis counts more" + tip) +
+      block("speed", `<i class="pl-sw" style="--c:#79e3ff"></i>Angular velocity <var>ω</var>`, "°/s",
+        "How fast the body is rotating: the size of its angular velocity" + tip) +
+      block("L", `Angular momentum <span class="vc">L</span>`, "",
+        "Two parts of the body, along its length: they always cancel, so the total stays 0 (it is conserved)" + tip);
+    this.cv = {}; this.legends = {};
+    container.querySelectorAll(".pl-block").forEach((b) => {
+      this.cv[b.dataset.k] = b.querySelector("canvas");
+      this.legends[b.dataset.k] = { el: b.querySelector(".pl-legend"), key: null };
+    });
     // Which plots' markers are drawn on the body: any combination switched on by tapping/clicking each
     // plot (tap again to switch it off), "Show all" for all three, plus the one under the mouse for a
     // quick look. None chosen: no markers, the body stays clean.
-    this.KEYS = ["tilt", "speed", "L"];
+    this.KEYS = ["I", "speed", "L"];
     this.hover = null; this.pinned = new Set();
     container.querySelectorAll(".pl-block").forEach((b) => {
       const k = b.dataset.k;
@@ -50,7 +55,7 @@ FC.Plots = class {
     });
   }
 
-  // The plots whose markers are shown on the body (a Set of "tilt", "speed", "L"; empty = none).
+  // The plots whose markers are shown on the body (a Set of "I", "speed", "L"; empty = none).
   get active() { const s = new Set(this.pinned); if (this.hover) s.add(this.hover); return s; }
   mark() {
     const on = this.active;
@@ -61,15 +66,15 @@ FC.Plots = class {
   }
 
   // Colours shared with the markers drawn on the body (js/render.js setMarkers).
-  get C() { return { line: "#ffd36b", speed: "#79e3ff", front: "#f29a3a", back: "#5fb3f0", legs: "#7ee787", total: "#ffffff" }; }
+  get C() { return { speed: "#79e3ff", front: "#f29a3a", back: "#5fb3f0", legs: "#7ee787", total: "#ffffff" }; }
 
-  // The momentum chart's legend: the two parts shown, then the total (rebuilt only when it changes).
-  legend(names, cols) {
-    const key = [...names, ...cols].join("|");
-    if (key === this.legendKey) return;
-    this.legendKey = key;
+  // A chart's legend (rebuilt only when it changes): the two parts, and the total if asked for.
+  legend(k, names, cols, total) {
+    const L = this.legends[k], key = [...names, ...cols, total].join("|");
+    if (key === L.key) return;
+    L.key = key;
     const item = (c, n) => `<span><i style="--c:${c}"></i>${n}</span>`;
-    this.legendEl.innerHTML = item(cols[0], names[0]) + item(cols[1], names[1]) + item(this.C.total, "total");
+    L.el.innerHTML = names.map((n, i) => item(cols[i], n)).join("") + (total ? item(this.C.total, "total") : "");
   }
 
   reset() { this.samples = []; }
@@ -86,19 +91,24 @@ FC.Plots = class {
     if (this.el.hidden || !this.samples.length) return;
     const S = this.samples, C = this.C;
     const t1 = S[S.length - 1].t, t0 = Math.max(S[0].t, t1 - this.WINDOW);
-    // Tilt: fixed 0–180° so the line's height reads directly (top = upside down, bottom = feet down).
-    this.plot("tilt", t0, t1, { lo: 0, hi: 180, ticks: [[180, "180"], [90, "90"], [0, "0"]] },
-      [{ color: C.line, get: (p) => p.tilt, width: 2.2 }]);
-    // Turning speed: from 0 up to the largest so far.
-    const top = Math.max(90, ...S.map((p) => p.speed)) * 1.1;
-    this.plot("speed", t0, t1, { lo: 0, hi: top, ticks: [[top / 1.1, (top / 1.1).toFixed(0)], [0, "0"]] },
-      [{ color: C.speed, get: (p) => p.speed, width: 2.2 }]);
-    // Momentum: the pair that is doing the work (front vs back, or body vs legs), filled so their
-    // mirror image is easy to see, and the total. Symmetric about 0.
+    // The pair of parts doing the work (front vs back, or body vs legs); the inertia and momentum plots use the same pair.
     const size = (k) => S.reduce((a, p) => a + Math.abs(p[k][0]) + Math.abs(p[k][1]), 0);
     const k = (this.pair = size("bl") > 1.5 * size("fb") ? "bl" : "fb"); // remembered for the markers on the body
     const names = k === "fb" ? ["front", "back"] : ["body", "legs"], cols = k === "fb" ? [C.front, C.back] : [C.front, C.legs];
-    this.legend(names, cols);
+    // Moment of inertia: from 0 up, in 10⁻³ kg·m².
+    this.legend("I", names, cols, false);
+    const iTop = Math.max(1, ...S.map((p) => Math.max(p.I[k][0], p.I[k][1]) * 1e3)) * 1.15;
+    this.plot("I", t0, t1, { lo: 0, hi: iTop, ticks: [[iTop / 1.15, (iTop / 1.15).toFixed(1)], [0, "0"]] }, [
+      { color: cols[0], get: (p) => p.I[k][0] * 1e3, width: 2 },
+      { color: cols[1], get: (p) => p.I[k][1] * 1e3, width: 2 },
+    ]);
+    // Angular velocity: from 0 up to the largest so far.
+    this.legend("speed", ["|ω|"], [C.speed], false);
+    const top = Math.max(90, ...S.map((p) => p.speed)) * 1.1;
+    this.plot("speed", t0, t1, { lo: 0, hi: top, ticks: [[top / 1.1, (top / 1.1).toFixed(0)], [0, "0"]] },
+      [{ color: C.speed, get: (p) => p.speed, width: 2.2 }]);
+    // Angular momentum: the two parts filled so their mirror image is easy to see, and the total. Symmetric about 0.
+    this.legend("L", names, cols, true);
     const m = Math.max(1e-4, ...S.map((p) => Math.max(Math.abs(p[k][0]), Math.abs(p[k][1])))) * 1.15;
     this.plot("L", t0, t1, { lo: -m, hi: m, ticks: [[0, "0"]] }, [
       { color: cols[0], get: (p) => p[k][0], fill: true },
