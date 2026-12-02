@@ -19,14 +19,19 @@ FC.lessons = (function () {
   const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
   // Saved progress follows the lessons when they are renumbered (each step runs once):
   //   version 2 put two lessons between 3 and 4, so old lessons 4–7 became 6–9;
-  //   version 3 swapped lessons 1 and 2 (zero angular momentum first: the simplest thing to see).
+  //   version 3 swapped lessons 1 and 2 (zero angular momentum first: the simplest thing to see);
+  //   version 4 (Dec 2026): inertia first again (1 ↔ 2), the falling model A lesson (6) dropped, model B's
+  //   lesson moved into zero g as lesson 6 (new), and the falling model B lesson (7) became the final
+  //   "Put it together" (9); landing 8 → 7, flexible spine 9 → 8.
   try {
     const v = +(localStorage.getItem(VKEY) || 1);
-    if (v < 3) {
+    if (v < 4) {
       let p = read(), q = {};
-      if (v < 2) { for (const k in p) q[+k >= 4 ? +k + 2 : k] = p[k]; p = q; q = {}; }
-      for (const k in p) q[+k === 1 ? 2 : +k === 2 ? 1 : k] = p[k];
-      save(q); localStorage.setItem(VKEY, "3");
+      const remap = (map) => { q = {}; for (const k in p) if (map[k] !== null) q[map[k] ?? k] = p[k]; p = q; };
+      if (v < 2) { q = {}; for (const k in p) q[+k >= 4 ? +k + 2 : k] = p[k]; p = q; }
+      if (v < 3) remap({ 1: 2, 2: 1 });
+      remap({ 1: 2, 2: 1, 6: null, 7: 9, 8: 7, 9: 8 });
+      save(p); localStorage.setItem(VKEY, "4");
     }
   } catch {}
   const load = read;
@@ -50,6 +55,11 @@ FC.lessons = (function () {
   // time and is back at the start shape; its turn is the rotation since the step began (body frame), and it
   // must go the same way as the first loop (twisting before folding runs the loop backwards and undoes a turn).
   const turnSince = (api, R0) => FC.m3.log(FC.m3.mul(FC.m3.T(R0), api.game.R)); // body-frame rotation vector
+  // One full-size loop for the "Do one loop" button: fold, twist, unfold, untwist (in the direction of your own first loop).
+  const loopMoves = (mem) => {
+    const [sa, sp] = mem.signs || [1, 1];
+    return [["alpha", 90 * deg * sa], ["psi", 180 * deg * sp], ["alpha", 0], ["psi", 0]];
+  };
   function loopStep(k) {
     return {
       text: `Loop ${k}: fold, twist, unfold, untwist.`,
@@ -63,7 +73,10 @@ FC.lessons = (function () {
       },
       check(api, mem) {
         const s = api.s;
-        if (Math.abs(s.alpha) >= 60 * deg && Math.abs(s.psi) >= 60 * deg) { mem.corner = true; mem.warn = ""; }
+        if (Math.abs(s.alpha) >= 60 * deg && Math.abs(s.psi) >= 60 * deg) {
+          mem.corner = true; mem.warn = "";
+          if (!mem.signs) mem.signs = [Math.sign(s.alpha) || 1, Math.sign(s.psi) || 1]; // the "Do one loop" button copies your direction
+        }
         if (!mem.corner || !near0(s.psi) || !near0(s.alpha)) return false;
         mem.corner = false;
         const r = turnSince(api, mem.R0), turn = FC.m3.v.norm(r) / deg;
@@ -113,10 +126,16 @@ FC.lessons = (function () {
   const LESSONS = [
     // ---------------------------------------------------------------- Model 0
     {
-      id: 2, title: "Inertia", tagline: "Fold the leg: the body gets easier to spin.",
+      id: 1, title: "Inertia", tagline: "Fold the leg: the body gets easier to spin.",
       controls: ["alpha"], // body controls this lesson needs
       goal: "Make the body easier to spin about its long axis.", math: "inertia",
-      setup(api, mem) { api.useModel0(0.3); mem.J0 = J1(api); mem.d0 = Math.hypot(api.st.conf.bodies[2].p[1], api.st.conf.bodies[2].p[2]); },
+      // The live plots compare the leg with the body (both cylinders). Folding the leg swings it about its hinge,
+      // the body's side-to-side axis ŷ, so the angular momentum plot shows that axis (the body tips the other way);
+      // the moment of inertia plot stays about the long axis, the axis this lesson is about.
+      setup(api, mem) {
+        api.useModel0(0.3); mem.J0 = J1(api); mem.d0 = Math.hypot(api.st.conf.bodies[2].p[1], api.st.conf.bodies[2].p[2]);
+        if (api.plotFocus) api.plotFocus({ pair: "bl", Laxis: 1 });
+      },
       steps: [
         { text: "Fold the leg forward: leg angle <var>α</var> to 80° or more.", status: (api) => `α = ${f(api.s.alpha / deg)}°`,
           check(api, mem) {
@@ -139,7 +158,7 @@ FC.lessons = (function () {
         spins just by tucking its legs.`,
     },
     {
-      id: 1, title: "Zero angular momentum", tagline: "Twist one half: the other turns back.",
+      id: 2, title: "Zero angular momentum", tagline: "Twist one half: the other turns back.",
       controls: ["psi"], // body controls this lesson needs
       goal: "Twist the front half and watch what the back half does.", math: "momentum",
       // The leg has its real mass (0.3 kg), as drawn: the front half (cylinder + leg) is harder to turn than the back.
@@ -160,7 +179,7 @@ FC.lessons = (function () {
       takeaway: (api, mem) => {
         const back = Math.abs(mem.net / deg), front = mem.psi / deg - back;
         return `You twisted the halves ${f(mem.psi / deg)}° apart. The back half turned <b>${f(back)}°</b> one way, but the front half,
-          which carries the leg, only <b>${f(front)}°</b> the other way: more mass away from the axis makes it harder to turn. Their angular momenta
+          which carries the leg, only <b>${f(front)}°</b> the other way: its leg gives it more moment of inertia (lesson 1), so it is harder to turn. Their angular momenta
           were still equal and opposite, so the total stayed exactly zero. Untwisting undid it, and the body ended up right back on its ghost.`;
       },
     },
@@ -190,6 +209,12 @@ FC.lessons = (function () {
       goal: "Do the loop three times. Bigger loops (fold 90°, twist 180°) turn more.", math: "geometry",
       setup(api) { api.useModel0(0.3); api.fx.ghost(true); },
       steps: [1, 2, 3].map(loopStep),
+      // Buttons on the card that run full-size loops for you at a steady pace (the sliders move by themselves),
+      // in the same direction as your own first loop if you did one. They count like hand-made loops.
+      actions: [
+        { label: "Do one loop", run: (api, mem) => api.autoLoop(loopMoves(mem), 1) },
+        { label: "Do 3 loops", run: (api, mem) => api.autoLoop(loopMoves(mem), 3) },
+      ],
       viz(api, mem) {
         const loops = mem.loops || [];
         return viz.dial(FC.m3.v.norm(api.net()) / deg, "turned from the ghost") +
@@ -225,41 +250,52 @@ FC.lessons = (function () {
       frame(api) { const s = api.game.shape; api.fx.glow(Math.abs(s.front - s.back) > 0.4 ? (s.front < s.back ? 0 : 1) : null); },
       viz: (api) => viz.dial(rolled(api), "turned over (of 180°)", 180),
       takeaway: (api, mem) => `One tuck, twist, swap, untwist cycle turned the cat <b>${f(mem.cycle)}°</b>. It's Model 0's loop: the tucked legs play the folded leg,
-        making that half light so it turns further. Repeating it got you upright. Next, the same moves while falling, against the clock.`,
+        making that half light so it turns further. Repeating it got you upright. Next, a much faster way to turn: bending the spine.`,
     },
-    // ---------------------------------------------------------------- the cats, falling
     {
-      id: 6, title: "Now with gravity (model A)", tagline: "Same moves, falling, against the clock.",
-      controls: ["twist", "front", "back"], // body controls this lesson needs
-      goal: "Turn model A over while falling, using only twist and legs.", math: "tuck-turn",
-      setup(api) { api.start({ model: "A", mode: "free", inputs: { start: "upside", height: 21, speed: 0.15, "air-on": true, "coach-on": true } }); },
+      id: 6, title: "Bend and sweep (model B)", tagline: "Bend the spine and sweep the bend around. No gravity yet.",
+      controls: ["bend", "dir"], // body controls this lesson needs
+      goal: "Turn model B over with one sweep of a bent spine, floating with no clock.", math: "bend-twist",
+      setup(api, mem) {
+        api.start({ model: "B", mode: "float", inputs: { start: "upside", speed: 0.15, "coach-on": true } });
+        api.fx.ring(true);
+        mem.r0 = rolled(api);
+      },
       steps: [
-        { short: "Drop, then follow the coach. Land on your feet.",
-          text: "Drop, then follow the coach: tuck, twist, swap legs, untwist. Land on your feet.", begin: beginLandings,
-          check(api, mem) { const ok = newLandings(api, mem).find((x) => x.model === "A" && !x.demo && x.worst < 45); if (ok) mem.l = ok; return !!ok; } },
+        { text: "Bend the spine most of the way: bend to 80° or more <kbd>W</kbd>.", short: "Bend the spine to 80° or more.",
+          status: (api) => `bend ${f(api.game.shape.bend / deg)}°`,
+          check(api, mem) { if (!atLeast(api.game.shape.bend, 80)) return false; mem.dir0 = api.game.shape.dir; mem.rBend = rolled(api); return true; } },
+        { text: "Sweep the bend once around the ring: hold <kbd>A</kbd> or <kbd>D</kbd>, or circle the dial. The dot on the ring shows where it bends.",
+          short: "Sweep the bend once around the ring.",
+          status: (api, mem) => `${f((100 * Math.abs(api.game.shape.dir - mem.dir0)) / (2 * Math.PI))}% of a lap`,
+          check(api, mem) { if (Math.abs(api.game.shape.dir - mem.dir0) < 2 * Math.PI * 0.97) return false; mem.lap = rolled(api) - mem.rBend; return true; } },
+        { text: "Straighten the spine: bend back to 0 <kbd>S</kbd>.", short: "Straighten: bend back to 0.",
+          status: (api) => `bend ${f(api.game.shape.bend / deg)}°`,
+          check(api, mem) { if (!near0(api.game.shape.bend)) return false; mem.turn = rolled(api) - mem.r0; return true; } },
       ],
-      // the half with tucked legs (the light one) glows
-      frame(api) { const s = api.game.shape; api.fx.glow(Math.abs(s.front - s.back) > 0.4 ? (s.front < s.back ? 0 : 1) : null); },
-      viz: (api) => viz.dial(api.game.phase === "ready" ? 0 : rolled(api), "turned over (of 180°)", 180),
-      takeaway: () => `The glowing half had its legs tucked: it's the light half, so it turned further on each twist. Each cycle only nets about
-        <b>64°</b>, so model A needs about three cycles and a long fall (about 12 m from upside down).`,
+      viz: (api) => viz.dial(rolled(api), "turned over (of 180°)", 180),
+      takeaway: (api, mem) => `One sweep of the bent spine turned the cat <b>${f(mem.lap)}°</b>, ${(mem.lap / 64).toFixed(1)}× the 64° of a whole tuck-and-turn cycle in lesson 5 (a fuller bend turns even more),
+        and in a single smooth move. As the bend sweeps one way round, the whole body rolls the other way. That's why cats that can bend land from much lower drops.`,
     },
+    // ---------------------------------------------------------------- the cats, landing
     {
-      id: 7, title: "Bend and twist (model B)", tagline: "Sweep the bend around: the body rolls.",
+      id: 9, title: "Put it together (model B)", tagline: "A real drop: bend, sweep, land.",
       controls: ["bend", "dir", "front", "back"], // body controls this lesson needs
-      goal: "Turn model B over by bending and sweeping.", math: "bend-twist",
+      goal: "Turn model B over while falling and land on your feet.", math: "bend-twist",
       setup(api) { api.start({ model: "B", mode: "free", inputs: { start: "upside", height: 3, speed: 0.15, "air-on": true, "coach-on": true } }); api.fx.ring(true); },
       steps: [
-        { short: "Drop, bend, and sweep the bend around the ring. Land on your feet.",
-          text: "Drop, bend the spine, and sweep the bend around (the dot on the ring shows where it bends). Land on your feet.", begin: beginLandings,
+        { short: "Drop, bend, sweep once around, straighten, legs out. Land on your feet.",
+          text: "Drop from 3 m, then do lesson 6's move against the clock: bend, sweep the bend once around the ring, straighten, and spread your legs. Land on your feet.",
+          begin: beginLandings,
           check(api, mem) { const ok = newLandings(api, mem).find((x) => x.model === "B" && !x.demo && x.worst < 45); if (ok) mem.l = ok; return !!ok; } },
       ],
       viz: (api) => viz.dial(api.game.phase === "ready" ? 0 : rolled(api), "turned over (of 180°)", 180),
-      takeaway: () => `As the dot swept around the ring, the whole body rolled the other way. About one lap turns a cat over, so cats that can bend
-        land from drops <b>about 20× lower</b> than model A.`,
+      takeaway: (api, mem) => `You landed with your feet ${f(mem.l.worst)}° from straight down after a ${f(mem.l.height)} m drop, using only changes of shape:
+        your total angular momentum stayed zero the whole way down. That's the whole course: inertia, zero angular momentum, loops that add up, and a
+        bent spine that turns a cat over in one sweep.`,
     },
     {
-      id: 8, title: "Landing", tagline: "Same drop, two cats: soft vs hard.",
+      id: 7, title: "Landing", tagline: "Same drop, two cats: soft vs hard.",
       controls: [], // body controls this lesson needs
       goal: "Compare landing on folding knees with landing on rigid legs.", math: "landing",
       setup(api) { api.start({ model: "C", mode: "watch", inputs: { gravity: "earth", roll: 180, pitch: 0, delay: 60, strategy: "reflex", height: 3, speed: 0.3, "air-on": true } }); },
@@ -286,7 +322,7 @@ FC.lessons = (function () {
         ${f(100 * mem.b.d)} cm, so the hit was <b>${f(mem.b.impact / mem.c.impact)}× gentler</b> (${f(mem.c.impact)}× vs ${f(mem.b.impact)}× body weight).`,
     },
     {
-      id: 9, title: "The flexible spine (model D)", tagline: "Front half first: ready in time.",
+      id: 8, title: "The flexible spine (model D)", tagline: "Front half first: ready in time.",
       controls: [], // body controls this lesson needs
       goal: "Land perfectly from just 0.5 m.", math: "moves",
       setup(api) { api.start({ model: "D", mode: "watch", inputs: { gravity: "earth", roll: 180, pitch: 0, delay: 0, strategy: "reflex", height: 0.5, speed: 0.3, "air-on": true } }); },
@@ -346,6 +382,9 @@ FC.lessons = (function () {
         `<div class="lc-body"><p class="lc-goal">${L.goal}</p>` +
         (finished ? `<div class="done-box"><p class="ok">✓ Done</p><p>${mem.takeaway}</p>
             <a class="lc-math" href="physics.html#${L.math}" target="_blank" rel="noopener">See the math →</a></div>` : `<ol>${items}</ol>`) +
+        // the lesson's own helper buttons (e.g. "Do one loop"), greyed out while one is running
+        (!finished && L.actions ? `<div class="lc-actions">${L.actions.map((a, i) =>
+          `<button data-act="do-${i}"${api.autoBusy && api.autoBusy() ? " disabled" : ""}>${a.label}</button>`).join("")}</div>` : "") +
         `<div class="nav">${finished && next ? `<button class="primary" data-act="next">Next: ${next.title} →</button>` : ""}` +
         `${finished && !next ? `<button class="primary" data-act="home">Course complete ✓</button>` : ""}` +
         `<button data-act="home">All lessons</button><button data-act="exit">Exit</button></div></div>`;
@@ -360,6 +399,7 @@ FC.lessons = (function () {
       else if (act === "next" && on.next) on.next(next.id);
       else if (act === "home" && on.home) on.home();
       else if (act === "exit" && on.exit) on.exit();
+      else if (act.startsWith("do-") && L.actions && !(api.autoBusy && api.autoBusy())) { L.actions[+act.slice(3)].run(api, mem); render(); }
     };
     container.addEventListener("click", onClick);
     render();

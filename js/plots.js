@@ -92,9 +92,15 @@ FC.Plots = class {
     const S = this.samples, C = this.C;
     const t1 = S[S.length - 1].t, t0 = Math.max(S[0].t, t1 - this.WINDOW);
     // The pair of parts doing the work (front vs back, or body vs legs); the inertia and momentum plots use the same pair.
+    // A lesson can fix it (focus.pair) and measure the momentum about another body axis (focus.Laxis: 1 = ŷ, side to side).
     const size = (k) => S.reduce((a, p) => a + Math.abs(p[k][0]) + Math.abs(p[k][1]), 0);
-    const k = (this.pair = size("bl") > 1.5 * size("fb") ? "bl" : "fb"); // remembered for the markers on the body
-    const names = k === "fb" ? ["front", "back"] : ["body", "legs"], cols = k === "fb" ? [C.front, C.back] : [C.front, C.legs];
+    const F = this.focus || {};
+    const k = (this.pair = F.pair || (size("bl") > 1.5 * size("fb") ? "bl" : "fb")); // remembered for the markers on the body
+    const kL = (this.pairL = F.Laxis === 1 ? k + "Y" : k), totalKey = F.Laxis === 1 ? "totalY" : "total";
+    const names = k === "fb" ? ["front", "back"] : ["body", this.legName || "legs"], cols = k === "fb" ? [C.front, C.back] : [C.front, C.legs];
+    const unitL = this.legends.L.el.parentElement.querySelector(".pl-unit");
+    const uText = F.Laxis === 1 ? "about ŷ, the leg's hinge axis" : "";
+    if (unitL.textContent !== uText) unitL.textContent = uText;
     // Moment of inertia: from 0 up, in 10⁻³ kg·m².
     this.legend("I", names, cols, false);
     const iTop = Math.max(1, ...S.map((p) => Math.max(p.I[k][0], p.I[k][1]) * 1e3)) * 1.15;
@@ -109,11 +115,11 @@ FC.Plots = class {
       [{ color: C.speed, get: (p) => p.speed, width: 2.2 }]);
     // Angular momentum: the two parts filled so their mirror image is easy to see, and the total. Symmetric about 0.
     this.legend("L", names, cols, true);
-    const m = Math.max(1e-4, ...S.map((p) => Math.max(Math.abs(p[k][0]), Math.abs(p[k][1])))) * 1.15;
+    const m = Math.max(1e-4, ...S.map((p) => Math.max(Math.abs(p[kL][0]), Math.abs(p[kL][1])))) * 1.15;
     this.plot("L", t0, t1, { lo: -m, hi: m, ticks: [[0, "0"]] }, [
-      { color: cols[0], get: (p) => p[k][0], fill: true },
-      { color: cols[1], get: (p) => p[k][1], fill: true },
-      { color: C.total, get: (p) => p.total, width: 2 },
+      { color: cols[0], get: (p) => p[kL][0], fill: true },
+      { color: cols[1], get: (p) => p[kL][1], fill: true },
+      { color: C.total, get: (p) => p[totalKey], width: 2 },
     ]);
   }
 

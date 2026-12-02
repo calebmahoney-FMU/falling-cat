@@ -979,13 +979,30 @@
     game.pos[1] = -FC.sim.lowestPoint(game.model, game.R, s, 0);
   }
 
+  // ---------- lesson helper: moving the sliders automatically ("Do one loop") ----------
+  // A queue of [control key, target] moves; each glides the control's target there over AUTO_SEG real seconds,
+  // exactly as if the player dragged the slider (the physics and the lesson's checks see nothing different).
+  const AUTO_SEG = 0.55;
+  let autoQueue = [], autoCur = null;
+  function runAuto(realDt) {
+    if (!autoCur && autoQueue.length) {
+      const [key, to] = autoQueue.shift();
+      autoCur = { key, from: controls.targets[key] ?? 0, to, t: 0 };
+    }
+    if (!autoCur) return;
+    autoCur.t = Math.min(1, autoCur.t + realDt / AUTO_SEG);
+    const u = autoCur.t * autoCur.t * (3 - 2 * autoCur.t); // ease in and out
+    controls.targets[autoCur.key] = autoCur.from + (autoCur.to - autoCur.from) * u;
+    if (autoCur.t >= 1) autoCur = null;
+  }
+
   // ---------- main loop ----------
   let last = performance.now();
   function frame(now) {
     const realDt = Math.min(0.05, (now - last) / 1000);
     last = now;
     if (menu.open) menuPreview(realDt);
-    else if (!game.paused) simulate(realDt * simSpeed());
+    else if (!game.paused) { runAuto(realDt); simulate(realDt * simSpeed()); }
     if (game.demo && game.phase === "float" && !game.zg && !game.pilotMem.pump && Math.abs(rollError()) < 8 * deg &&
         (!game.model.bendable || Math.abs(pitchError()) < 8 * deg) && spineDeg() < 2 && !game.pilotMem.cycle) {
       game.demo = false;
@@ -1010,6 +1027,7 @@
   // ---------- live plots (right side of the scene) ----------
   function updatePlots() {
     if (!plots) return;
+    plots.legName = game.model.kind === "model0" ? "leg" : "legs"; // Model 0 has one leg
     // Shown only once there is something to plot (not while setting up a drop).
     const want = $("plots-on").checked && !menu.open;
     if (want && (game.phase === "falling" || game.phase === "float")) {
@@ -1020,16 +1038,18 @@
       // move (bend and twist) each half's legs cancel its own spin, so front and back are both ~0.
       // I about the axis = x̂ᵀ I_C x̂ (the body's own inertia tensor, cat frame) + m (r_y² + r_z²) (parallel axis).
       const st = FC.physics.state(game.model, game.shape, game.sdot || {});
-      let front = 0, back = 0, body = 0, legs = 0;
+      let front = 0, back = 0, body = 0, legs = 0, frontY = 0, backY = 0, bodyY = 0, legsY = 0;
       const I = { fb: [0, 0], bl: [0, 0] };
       for (const b of st.bodies) {
         const Ix = (b.IC ? b.IC[0] : 0) + b.m * (b.r[1] * b.r[1] + b.r[2] * b.r[2]);
         const f = b.r[0] >= 0, leg = /leg/.test(b.part || "");
-        if (f) front += b.L[0]; else back += b.L[0];
-        if (leg) legs += b.L[0]; else body += b.L[0];
+        if (f) { front += b.L[0]; frontY += b.L[1]; } else { back += b.L[0]; backY += b.L[1]; }
+        if (leg) { legs += b.L[0]; legsY += b.L[1]; } else { body += b.L[0]; bodyY += b.L[1]; }
         I.fb[f ? 0 : 1] += Ix; I.bl[leg ? 1 : 0] += Ix;
       }
-      plots.push({ t: game.clock, speed, fb: [front, back], bl: [body, legs], total: st.L[0], I });
+      // (…Y: the same parts' angular momentum about the side-to-side axis ŷ, for a lesson that asks for it)
+      plots.push({ t: game.clock, speed, fb: [front, back], bl: [body, legs], total: st.L[0],
+        fbY: [frontY, backY], blY: [bodyY, legsY], totalY: st.L[1], I });
     }
     const show = want && plots.samples.length > 0;
     $("plots").hidden = !show;
@@ -1058,15 +1078,17 @@
     if (speed > 1) markHold.axis = v.scale(O, 1 / Math.hypot(O[0], O[1], O[2])); // body frame, so it turns with the body
     markHold.speed = Math.max(speed, markHold.speed * fade);
     const st = FC.physics.state(game.model, game.shape, game.sdot || {});
-    // the pair the plot is showing, each part's centre of mass in the world, and its arrow along ±x̂
-    const pair = plots.pair || "fb", names = pair === "fb" ? ["L front", "L back"] : ["L body", "L legs"];
+    // the pair the plot is showing, each part's centre of mass in the world, and its arrow along ±x̂ (or ±ŷ when a
+    // lesson measures the momentum about the side-to-side axis, like the inertia lesson's leg swing)
+    const ax = plots.focus && plots.focus.Laxis === 1 ? 1 : 0, legW = plots.legName || "legs";
+    const pair = plots.pair || "fb", names = pair === "fb" ? ["L front", "L back"] : ["L body", `L ${legW}`];
     const inPart = (b, i) => (pair === "fb" ? (b.r[0] >= 0) === (i === 0) : /leg/.test(b.part || "") === (i === 1));
-    const S = plots.samples, maxL = Math.max(1e-6, ...S.map((p) => Math.max(Math.abs(p[pair][0]), Math.abs(p[pair][1]))));
+    const pL = plots.pairL || pair, S = plots.samples, maxL = Math.max(1e-6, ...S.map((p) => Math.max(Math.abs(p[pL][0]), Math.abs(p[pL][1]))));
     const x = col(0);
     const info = [0, 1].map((i) => {
       let m = 0, L = 0, I = 0; const c = [0, 0, 0];
       for (const b of st.bodies) if (inPart(b, i)) {
-        m += b.m; L += b.L[0]; for (let k = 0; k < 3; k++) c[k] += b.m * b.r[k];
+        m += b.m; L += b.L[ax]; for (let k = 0; k < 3; k++) c[k] += b.m * b.r[k];
         I += (b.IC ? b.IC[0] : 0) + b.m * (b.r[1] * b.r[1] + b.r[2] * b.r[2]); // about the long axis through the centre of mass
       }
       if (Math.abs(L) > 1e-9) markHold.sign[i] = L >= 0 ? 1 : -1;
@@ -1075,11 +1097,11 @@
       return { m, I, cm, L, color: plots.C[i === 0 ? "front" : pair === "fb" ? "back" : "legs"] };
     });
     // momentum arrows along ±x̂ at each part's centre of mass
-    const parts = momentumArrows ? [] : info.map((p, i) => ({ pos: v.add(game.pos, mv(R, p.cm)), dir: v.scale(x, markHold.sign[i]),
+    const parts = momentumArrows ? [] : info.map((p, i) => ({ pos: v.add(game.pos, mv(R, p.cm)), dir: v.scale(col(ax), markHold.sign[i]),
       size: markHold.L[i] / maxL, color: p.color, name: names[i] }));
     // inertia rings: a ring around the long axis, level with each part, of radius k = √(I/m) (the radius of
     // gyration: where the part's whole mass would sit to give the same I), labelled with I
-    const inames = pair === "fb" ? ["front", "back"] : ["body", "legs"];
+    const inames = pair === "fb" ? ["front", "back"] : ["body", legW];
     const inertia = info.map((p, i) => ({ center: v.add(game.pos, v.scale(x, p.cm[0])), axis: x, k: Math.sqrt(p.I / Math.max(p.m, 1e-9)),
       color: p.color, name: `I ${inames[i]} ${(p.I * 1e3).toFixed(1)}` }));
     renderer.setMarkers({ com: game.pos, up: col(2), tilt, axis: markHold.axis ? mv(R, markHold.axis) : null, speed,
@@ -1140,6 +1162,11 @@
       const com = FC.physics.configuration(game.model, game.shape).com;
       return v.add(game.pos, mv(game.R, v.sub(p, com)));
     },
+    // Run a sequence of slider moves n times (lesson 4's "Do one loop"); autoBusy() while it runs.
+    autoLoop(moves, n = 1) { for (let i = 0; i < n; i++) autoQueue.push(...moves.map((m) => m.slice())); },
+    autoBusy: () => !!autoCur || autoQueue.length > 0,
+    // Which pair of parts the live plots compare, and the momentum's axis (Laxis 1 = ŷ); cleared with the lesson.
+    plotFocus(focus) { if (plots) plots.focus = focus; },
     // Only the body controls a lesson needs (keys, e.g. ["psi"]; [] = none, null = all): the rest are
     // hidden in the panel and on the thumb pad and ignore their keys. With none, "Your body" is hidden.
     allowControls(list) {
@@ -1152,7 +1179,7 @@
       ghost: (on) => renderer.setGhost(on), line: (a, b) => renderer.setLine(a, b),
       glow: (i) => renderer.setGlow(i), ring: (on) => renderer.setRing(on),
       arrows: (on) => (momentumArrows = !!on),
-      clear: () => { renderer.clearFx(); momentumArrows = false; },
+      clear: () => { renderer.clearFx(); momentumArrows = false; if (plots) plots.focus = null; autoQueue = []; },
     },
   };
   let lesson = null;
