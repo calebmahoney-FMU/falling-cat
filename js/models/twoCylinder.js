@@ -25,12 +25,14 @@ FC.models = FC.models || [];
 // Measured on model B (one bend-and-sweep / one tuck-and-turn cycle): skinny 121°/66°, fit 111°/70°,
 // regular 123°/65°, chubby 110°/48°, very fat 88°/30°: belly fat sits away from the spine and slows every move.
 FC.CAT_SIZES = {
-  skinny: { label: "Skinny", bodyScale: 1.35 / 1.6, legMass: 0.18, belly: 0, d: 0, rb: 0 },
-  fit: { label: "Fit", bodyScale: 1.5 / 1.6, legMass: 0.25, belly: 0, d: 0, rb: 0 },
-  regular: { label: "Regular", bodyScale: 1, legMass: 0.2, belly: 0, d: 0, rb: 0 },
-  chubby: { label: "Chubby", bodyScale: 1, legMass: 0.22, belly: 0.5, d: 0.075, rb: 0.045 },
-  veryFat: { label: "Oh lord he coming", bodyScale: 1, legMass: 0.25, belly: 1.2, d: 0.09, rb: 0.06 },
+  skinny: { label: "Skinny", bodyScale: 1.35 / 1.6, legMass: 0.18, belly: 0, d: 0, rb: 0, look: [-0.28, -0.35, -0.15] },
+  fit: { label: "Fit", bodyScale: 1.5 / 1.6, legMass: 0.25, belly: 0, d: 0, rb: 0, look: [-0.1, -0.2, 0] },
+  regular: { label: "Regular", bodyScale: 1, legMass: 0.2, belly: 0, d: 0, rb: 0, look: [0, 0, 0] },
+  chubby: { label: "Chubby", bodyScale: 1, legMass: 0.22, belly: 0.5, d: 0.075, rb: 0.045, look: [0.45, 1.0, 0.25] },
+  veryFat: { label: "Oh lord he coming", bodyScale: 1, legMass: 0.25, belly: 1.2, d: 0.09, rb: 0.06, look: [0.9, 2.0, 0.5] },
 };
+
+// look = [sides, belly, back]: how much rounder (or slimmer) the drawn body is at the waist (js/render.js; looks only).
 
 // The same cat model in another size: rebuilt from its own options with the size's masses (its reflex
 // re-tunes itself, since it is computed from the model's own physics). Regular gives the original model back.
@@ -44,7 +46,7 @@ FC.sizedModel = function (base, size) {
   if (root.sizes[size]) return root.sizes[size];
   const P = { ...root.opts.params };
   for (const k of ["halfMass", "chestMass", "waistMass", "hipMass"]) if (P[k]) P[k] *= z.bodyScale;
-  Object.assign(P, { legMass: z.legMass, bellyMass: z.belly, bellyDepth: z.d, bellyR: z.rb });
+  Object.assign(P, { legMass: z.legMass, bellyMass: z.belly, bellyDepth: z.d, bellyR: z.rb, look: z.look });
   const m = FC.makeTwoCylinderModel({ ...root.opts, params: P, size });
   for (const k of ["challengeScale", "challengeSpeedScale"]) if (root[k] !== undefined) m[k] = root[k];
   m.baseModel = root;

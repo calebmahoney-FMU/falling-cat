@@ -693,30 +693,36 @@ FC.Renderer = class {
     // running `len` along +x (fwd = 1) or -x (fwd = -1): back in fur, belly in the
     // belly colour, a ball at the joint and a rounded end at the rump/shoulders.
     // Radius and length are exactly the physics model's.
+    // Body shape by size (P.look = [sides, belly, back], 0 = the plain cylinder): every body vertex is pushed out
+    // (or in) from the spine, most at the waist (the spine joint) and less toward the shoulders and rump, with the
+    // belly side sagging most, so a fat cat is one round, low-slung barrel instead of a tube.
+    const [lw, ld, lt] = P.look || [0, 0, 0];
+    const shaped = (geom, fwd, len) => {
+      if (!lw && !ld && !lt) return geom;
+      const pos = geom.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), t = Math.min(1, Math.max(0, (x * fwd) / len)), f = 1 - 0.9 * t * t;
+        const z = pos.getZ(i);
+        pos.setY(i, pos.getY(i) * (1 + lw * f));
+        pos.setZ(i, z * (1 + (z < 0 ? ld : lt) * f));
+      }
+      geom.computeVertexNormals();
+      return geom;
+    };
     const segment = (fwd, len, endCap) => {
       const g = new THREE.Group();
       g.matrixAutoUpdate = false;
-      const geomTop = new THREE.CylinderGeometry(P.radius, P.radius, len, 32, 1, true, -Math.PI / 2, Math.PI);
-      const geomBot = new THREE.CylinderGeometry(P.radius, P.radius, len, 32, 1, true, Math.PI / 2, Math.PI);
+      const geomTop = new THREE.CylinderGeometry(P.radius, P.radius, len, 32, 12, true, -Math.PI / 2, Math.PI);
+      const geomBot = new THREE.CylinderGeometry(P.radius, P.radius, len, 32, 12, true, Math.PI / 2, Math.PI);
       for (const [geom, mat] of [[geomTop, backFur], [geomBot, belly]]) {
-        const m = shadow(new THREE.Mesh(geom, mat));
-        m.rotation.z = -Math.PI / 2; // cylinder axis Y -> X; theta=0 lands on +Z (dorsal)
-        m.position.x = (fwd * len) / 2;
-        g.add(m);
+        geom.rotateZ(-Math.PI / 2); // cylinder axis Y -> X; theta=0 lands on +Z (dorsal)
+        geom.translate((fwd * len) / 2, 0, 0);
+        g.add(shadow(new THREE.Mesh(shaped(geom, fwd, len), mat)));
       }
-      g.add(shadow(new THREE.Mesh(new THREE.SphereGeometry(P.radius * 0.98, 24, 16), fur))); // spine joint
+      g.add(shadow(new THREE.Mesh(shaped(new THREE.SphereGeometry(P.radius * 0.98, 24, 16), fwd, len), fur))); // spine joint
       if (endCap) {
-        const cap = shadow(new THREE.Mesh(new THREE.SphereGeometry(P.radius, 24, 16), fur));
-        cap.position.x = fwd * len;
-        g.add(cap);
-        // belly fat (the bigger sizes): a soft bulge under the half, bigger with the fat's mass (looks only;
-        // the physics carries the fat as a blob under the spine, js/models/twoCylinder.js)
-        if (P.bellyMass > 0) {
-          const bel = shadow(new THREE.Mesh(new THREE.SphereGeometry(1, 28, 18), belly));
-          bel.position.set((fwd * len) / 2, 0, -P.radius * 0.35);
-          bel.scale.set(len * 0.48, P.radius + P.bellyR * 0.5, P.radius * 0.65 + P.bellyR);
-          g.add(bel);
-        }
+        const capGeom = new THREE.SphereGeometry(P.radius, 24, 16).translate(fwd * len, 0, 0);
+        g.add(shadow(new THREE.Mesh(shaped(capGeom, fwd, len), fur)));
       }
       return g;
     };
@@ -731,9 +737,10 @@ FC.Renderer = class {
     const head = new THREE.Group();
     head.position.set(P.headX, 0, 0.03);
     head.scale.setScalar(P.headR / 0.055);
+    if (lw > 0) { head.scale.y *= 1 + 0.18 * lw; head.scale.x *= 1 + 0.06 * lw; } // a broader face on the bigger sizes
     head.add(shadow(new THREE.Mesh(new THREE.SphereGeometry(0.055, 28, 20), fur)));
     const cheeks = new THREE.Mesh(new THREE.SphereGeometry(0.031, 20, 14), points || belly);
-    cheeks.position.set(0.04, 0, -0.016); cheeks.scale.set(1, 1.25, 0.85);
+    cheeks.position.set(0.04, 0, -0.016 - 0.008 * Math.max(0, lw)); cheeks.scale.set(1, 1.25 * (1 + 0.45 * Math.max(0, lw)), 0.85 * (1 + 0.3 * Math.max(0, lw))); // chubby cheeks on the bigger sizes
     head.add(cheeks);
     const nose = new THREE.Mesh(new THREE.SphereGeometry(0.0065, 12, 8), pink);
     nose.position.set(0.069, 0, -0.002); nose.scale.set(0.7, 1.2, 0.8);
