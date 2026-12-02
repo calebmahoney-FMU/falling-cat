@@ -75,6 +75,10 @@
         <select id="size-select"></select>
       </label>
       <p id="size-note" class="desc">How the cat is built: heavier legs or belly fat change its moments of inertia, so it turns more or less per move. Challenge and the lessons always use Regular.</p>
+      <label class="field has-tip" id="twin-field" data-tip-from="twin-note">Compare with
+        <select id="twin-select"></select>
+      </label>
+      <p id="twin-note" class="desc">A second cat of another size, side by side, making exactly the same moves as yours. Only how its mass is spread out differs, so any difference in how far it turns comes from its moments of inertia.</p>
     </section>
 
     <section>
@@ -136,7 +140,8 @@
             <option value="random" selected>Random tumble</option>
           </select>
         </label>
-        <label class="check" title="Angle, angular velocity and angular momentum against time, on the right of the scene"><input type="checkbox" id="plots-on"> Live plots</label>
+        <div class="check-row"><label class="check" title="Angle, angular velocity and angular momentum against time, on the right of the scene"><input type="checkbox" id="plots-on"> Live plots</label>
+        <label class="check" title="Mark the centre of mass (the black-and-white ball). Gravity pulls there, so it can't turn the cat, wherever its weight sits."><input type="checkbox" id="com-on"> Centre of mass</label></div>
         <!-- Rarely changed settings, folded away. -->
         <details id="settings">
           <summary>Settings</summary>

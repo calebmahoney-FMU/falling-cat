@@ -548,7 +548,7 @@ body.touch-play #touchpad { justify-content: center; }
   color: #d6dbe4; font-size: 12.5px; line-height: 1.4; }
 #tip[hidden] { display: none; }
 @media (hover: hover) and (pointer: fine) {
-  #model-desc, #size-note, #mode-desc, #strategy-note, #body-note, #keys-hint, #zerog-note, #controls .ctrl-hint { display: none; }
+  #model-desc, #size-note, #twin-note, #mode-desc, #strategy-note, #body-note, #keys-hint, #zerog-note, #controls .ctrl-hint { display: none; }
   .has-tip { cursor: help; }
   label.has-tip, h2.has-tip { text-decoration: underline dotted rgba(255, 255, 255, 0.35); text-underline-offset: 3px; }
 }
@@ -607,3 +607,6 @@ section.folded #controls, section.folded #neutral, section.folded #keys-hint, se
 #lesson-card .lc-actions { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 2px; }
 #lesson-card .lc-actions button { font-size: 12.5px; padding: 5px 10px; border-color: var(--accent); color: var(--accent); background: transparent; }
 #lesson-card .lc-actions button:disabled { opacity: 0.45; }
+
+/* two checkboxes on one line (Live plots, Centre of mass) */
+.check-row { display: flex; gap: 14px; flex-wrap: wrap; }

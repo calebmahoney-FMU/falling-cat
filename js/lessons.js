@@ -173,14 +173,22 @@ FC.lessons = (function () {
       viz(api, mem) {
         const b = api.st.bodies, a = (b[0].L[0] + b[2].L[0]) * 1e3, c = b[1].L[0] * 1e3;
         mem.scale = Math.max((mem.scale || 0.5) * 0.995, Math.abs(a), Math.abs(c));
-        return viz.balance(a, c, mem.scale, ["front + leg", "back"]) + `<div class="lv-note">Back half turned <b>${f(api.net()[0] / deg)}°</b> from the ghost</div>`;
+        // I about the long axis through the centre of mass; ω = L/I (°/s): I_f ω_f = −I_b ω_b, live
+        const Ix = (k) => (b[k].IC ? b[k].IC[0] : 0) + b[k].m * (b[k].r[1] * b[k].r[1] + b[k].r[2] * b[k].r[2]);
+        const If = (Ix(0) + Ix(2)) * 1e3, Ib = Ix(1) * 1e3, wf = If ? a / If / deg : 0, wb = Ib ? c / Ib / deg : 0;
+        const w = (x) => (Math.abs(x) < 0.5 ? "0" : f(x));
+        return viz.balance(a, c, mem.scale, ["front + leg", "back"]) +
+          `<div class="lv-eq"><var>I</var><sub>f</sub><var>ω</var><sub>f</sub> = −<var>I</var><sub>b</sub><var>ω</var><sub>b</sub><br>
+          ${f(If, 2)} × ${w(wf)}°/s = −${f(Ib, 2)} × ${w(wb)}°/s <small>(I in 10⁻³ kg·m²)</small></div>` +
+          `<div class="lv-note">Back half turned <b>${f(api.net()[0] / deg)}°</b> from the ghost</div>`;
       },
       // The halves turn opposite ways about the shared axis; together they make up the twist ψ.
       takeaway: (api, mem) => {
         const back = Math.abs(mem.net / deg), front = mem.psi / deg - back;
         return `You twisted the halves ${f(mem.psi / deg)}° apart. The back half turned <b>${f(back)}°</b> one way, but the front half,
           which carries the leg, only <b>${f(front)}°</b> the other way: its leg gives it more moment of inertia (lesson 1), so it is harder to turn. Their angular momenta
-          were still equal and opposite, so the total stayed exactly zero. Untwisting undid it, and the body ended up right back on its ghost.`;
+          were still equal and opposite, <var>I</var><sub>f</sub><var>ω</var><sub>f</sub> = −<var>I</var><sub>b</sub><var>ω</var><sub>b</sub>, so the total stayed exactly zero
+          and the half with more <var>I</var> turned less. Untwisting undid it, and the body ended up right back on its ghost.`;
       },
     },
     {

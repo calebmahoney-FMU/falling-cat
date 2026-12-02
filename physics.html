@@ -180,6 +180,18 @@
   <p>This is a vector equation, so it is three equations at once: zero angular momentum about every axis.</p>
   <p>This is the one law the whole game is built on. When the cat moves part of its body one way, the rest of it <b>has to</b> turn
     the other way, just enough to keep the sum at zero. Which way, and how much, depends on the moments of inertia of the parts.</p>
+  <p>The simplest case is two halves twisting against each other about their shared long axis (Model 0, lesson 2). Take the component of
+    <b class="vc">L</b> = <b class="vc">0</b> along that axis, with <var>I</var><sub>f</sub>, <var>I</var><sub>b</sub> each half's moment of inertia about
+    the axis through the cat's centre of mass (legs included with the half they hang from) and <var>ω</var><sub>f</sub>, <var>ω</var><sub>b</sub> how fast each
+    turns about it:</p>
+  <span class="eq"><var>I</var><sub>f</sub> <var>ω</var><sub>f</sub> + <var>I</var><sub>b</sub> <var>ω</var><sub>b</sub> = 0 &nbsp;⇒&nbsp;
+    <var>I</var><sub>f</sub> <var>ω</var><sub>f</sub> = −<var>I</var><sub>b</sub> <var>ω</var><sub>b</sub>
+    <small>equal and opposite angular momenta: the half with more moment of inertia turns more slowly, the other way</small></span>
+  <p>While the moments of inertia stay put, integrating over time gives the angles: <var>I</var><sub>f</sub> Δθ<sub>f</sub> = −<var>I</var><sub>b</sub> Δθ<sub>b</sub>.
+    The two turns make up the twist, Δθ<sub>f</sub> − Δθ<sub>b</sub> = <var>ψ</var>, so the back half turns
+    Δθ<sub>b</sub> = −<var>ψ</var> <var>I</var><sub>f</sub> / (<var>I</var><sub>f</sub> + <var>I</var><sub>b</sub>): a twist of 90° with a front half twice as hard to
+    turn moves the back 60° and the front only 30°. (When a part is not spinning rigidly about that axis, as a swinging leg isn't, the live plots use
+    <var>ω</var> = <var>L</var>/<var>I</var>, the part's average turning rate, so the relation still holds exactly.)</p>
   <p>On its own, a change of shape that's later undone gives back exactly what it took: bend and unbend, and you end up facing the
     same way. A net turn needs a <a href="#geometry">loop of shapes</a> in which the way out and the way back differ.</p>
 

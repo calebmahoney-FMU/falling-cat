@@ -671,7 +671,7 @@ FC.Renderer = class {
 
   // Build the cat visual for a model whose geometry() returns body segments.
   setModel(model) {
-    if (this.cat) this.scene.remove(this.cat.root);
+    if (this.cat) { this.scene.remove(this.cat.root); if (this.cat.com) this.scene.remove(this.cat.com); }
     if (model.kind === "model0") return this.setModel0(model);
     const P = model.params;
     const coat = model.coat || { fur: "#e0883a", belly: "#f6f0e6", eyes: "#d9a21b" };
@@ -832,13 +832,17 @@ FC.Renderer = class {
   }
 
   // Place the cat: R = cat-frame -> world rotation, pos = world COM position.
-  updateCat(shape, R, pos) {
-    const { root, segs, legs, model } = this.cat;
+  // (cat: which cat to place; the comparison twin passes its own, and leaves the camera, ghost and ring alone)
+  updateCat(shape, R, pos, cat = this.cat) {
+    const { root, segs, legs, model } = cat;
+    const main = cat === this.cat;
     const conf = FC.physics.configuration(model, shape);
     const com = conf.com;
     root.matrix.set(R[0], R[1], R[2], pos[0], R[3], R[4], R[5], pos[1], R[6], R[7], R[8], pos[2], 0, 0, 0, 1);
     root.matrixWorldNeedsUpdate = true;
-    this.catPos.set(pos[0], pos[1], pos[2]);
+    if (main) this.catPos.set(pos[0], pos[1], pos[2]);
+    if (this.comOn) this.placeCom(cat, pos);
+    if (!main) return this.placeParts(cat, model, shape, com);
     if (this.cat.kind === "model0") {
       // each body at its pose: rotation R_i, centre of mass p_i (relative to the system's centre of mass)
       conf.bodies.forEach((b, i) => {
@@ -850,13 +854,20 @@ FC.Renderer = class {
       return;
     }
 
-    const geo = model.geometry(shape);
+    this.placeParts(this.cat, model, shape, com);
     if (this.cat.ring && this.cat.ring.g.visible) {
       // the joint is the segments' origin; dot at the bend direction (0 = toward the belly, +90° = cat's left)
       this.cat.ring.g.matrix.makeTranslation(-com[0], -com[1], -com[2]);
       const d = shape.dir || 0;
       this.cat.ring.dot.position.set(0, 0.13 * Math.sin(d), -0.13 * Math.cos(d));
     }
+    if (this.ghostPending) this.makeGhost();
+  }
+
+  // Body segments and legs of a segmented cat at this shape (positions relative to its centre of mass).
+  placeParts(cat, model, shape, com) {
+    const { segs, legs } = cat;
+    const geo = model.geometry(shape);
     const up = new THREE.Vector3(0, 1, 0);
     let li = 0;
     geo.forEach((seg, i) => {
@@ -877,7 +888,84 @@ FC.Renderer = class {
         paw.position.copy(pts[pts.length - 1]);
       }
     });
-    if (this.ghostPending) this.makeGhost();
+  }
+
+  // ---------- size comparison: a second cat of another size, beside the first, making the same moves ----------
+  setTwin(model) {
+    if (this.twin) { this.scene.remove(this.twin.root, this.twin.tag); if (this.twin.com) this.scene.remove(this.twin.com); this.twin = null; }
+    if (this.mainTag) { this.scene.remove(this.mainTag); this.mainTag = null; }
+    if (!model) return;
+    const keep = this.cat;
+    this.cat = null;
+    this.setModel(model); // builds this.cat (and adds it to the scene)
+    this.twin = this.cat;
+    this.cat = keep;
+    this.twin.tag = this.tag("#9fd0ff");
+    this.mainTag = this.tag("#ffffff");
+    this.scene.add(this.twin.tag, this.mainTag);
+  }
+  // A name tag over a cat: a sprite whose text is redrawn only when it changes.
+  tag(color) {
+    const c = document.createElement("canvas");
+    c.width = 512; c.height = 64;
+    const tex = new THREE.CanvasTexture(c);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, depthTest: false }));
+    sp.scale.set(0.64, 0.08, 1);
+    sp.renderOrder = 20;
+    sp.userData = { c, tex, color, text: null };
+    return sp;
+  }
+  setTag(sp, text, pos) {
+    const u = sp.userData;
+    sp.position.set(pos[0], pos[1] + 0.3, pos[2]);
+    if (u.text === text) return;
+    u.text = text;
+    const g = u.c.getContext("2d");
+    g.clearRect(0, 0, 512, 64);
+    g.font = "bold 34px system-ui, sans-serif"; g.textAlign = "center";
+    g.lineWidth = 7; g.strokeStyle = "rgba(20,24,30,0.8)"; g.lineJoin = "round";
+    g.strokeText(text, 256, 44);
+    g.fillStyle = u.color; g.fillText(text, 256, 44);
+    u.tex.needsUpdate = true;
+  }
+  showTwin(v) {
+    if (!this.twin) return;
+    this.twin.root.visible = this.twin.tag.visible = this.mainTag.visible = v;
+    if (this.twin.com && !v) this.twin.com.visible = false;
+  }
+  updateTwin(shape, R, pos, mainPos, labels) {
+    if (!this.twin) return;
+    this.updateCat(shape, R, pos, this.twin);
+    this.setTag(this.twin.tag, labels[1], pos);
+    this.setTag(this.mainTag, labels[0], mainPos);
+  }
+
+  // ---------- centre of mass: the classic black-and-white quartered ball, drawn through the body, with a
+  // short arrow down for gravity, which acts there (so it can't turn the cat) ----------
+  setCom(on) {
+    this.comOn = !!on;
+    for (const c of [this.cat, this.twin]) if (c && c.com) c.com.visible = this.comOn;
+  }
+  placeCom(cat, pos) {
+    if (!cat.com) {
+      const g = new THREE.Group();
+      const r = 0.016, q = (col, a, b) => new THREE.Mesh(new THREE.SphereGeometry(r, 16, 8, a, Math.PI / 2, b, Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: col, depthTest: false, side: THREE.DoubleSide }));
+      const H = Math.PI / 2;
+      g.add(q(0x111111, 0, 0), q(0xffffff, H, 0), q(0x111111, 2 * H, 0), q(0xffffff, 3 * H, 0),
+        q(0xffffff, 0, H), q(0x111111, H, H), q(0xffffff, 2 * H, H), q(0x111111, 3 * H, H));
+      const m = new THREE.MeshBasicMaterial({ color: 0xffd36b, depthTest: false, transparent: true, opacity: 0.9 });
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.09, 8), m);
+      shaft.position.y = -0.016 - 0.045;
+      const head = new THREE.Mesh(new THREE.ConeGeometry(0.009, 0.022, 12), m);
+      head.rotation.x = Math.PI; head.position.y = -0.016 - 0.09 - 0.011;
+      g.add(shaft, head);
+      g.traverse((o) => (o.renderOrder = 15));
+      this.scene.add(g);
+      cat.com = g;
+    }
+    cat.com.visible = true;
+    cat.com.position.set(pos[0], pos[1], pos[2]);
   }
 
   setTargetY(y, smooth) {

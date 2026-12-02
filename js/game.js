@@ -111,6 +111,22 @@
     if (base && sized(base) !== game.model) setModel(base.id);
   }
 
+  // Size comparison: a twin of another size beside the cat, put through exactly the same shape changes
+  // (each sub-step it is stepped with the same shape path), so only its mass distribution differs. It falls
+  // alongside at the same height (without air drag every body falls alike; with it, the small difference
+  // in fall speed is ignored so the two stay side by side). Off in Challenge and the lessons.
+  let twinSize = store.get("twin", "none");
+  const TWIN_OFFSET = [-0.41, 0, 0.57]; // beside the cat (to its left in the default camera view), clear of the side panel
+  function applyTwin() {
+    const base = FC.models.find((m) => m.id === game.model.id);
+    const want = sizeApplies() && game.model.opts && twinSize !== "none" && twinSize !== (game.model.size || "regular")
+      ? FC.sizedModel(base, twinSize) : null;
+    if ((game.twin && game.twin.model) !== want) renderer.setTwin(want);
+    game.twin = want ? { model: want, R: game.R.slice() } : null;
+  }
+  const feetOff = (model, R) => Math.round(Math.max(...FC.sim.feetAngles(model, R, game.shape)) / deg);
+  const sizeName = (m) => (FC.CAT_SIZES[m.size || "regular"] || {}).label || "";
+
   function setModel(id) {
     game.model = sized(FC.models.find((m) => m.id === id));
     $("model-desc").textContent = game.model.description;
@@ -242,6 +258,7 @@
     // In the menu the camera stays on the standing cat (switching models resets the game behind it).
     renderer.setTargetY(menu.open ? MENU_TARGET_Y : game.pos[1], false);
     updateSetupUi();
+    applyTwin();
   }
 
   function drop(demo = false) {
@@ -284,6 +301,7 @@
     game.clock = 0; game.Omega = [0, 0, 0]; Object.assign(markHold, { speed: 0, axis: null, L: [0, 0], w: [0, 0] });
     if (plots) plots.reset();
     game.nar = { timeline: [] };
+    if (game.twin) game.twin.R = game.R.slice(); // the twin starts in the same orientation
     syncSpeedBar();
   }
 
@@ -389,6 +407,7 @@
       for (const k in s1) if (s1[k] !== game.shape[k]) game.sdot[k] = (s1[k] - game.shape[k]) / h;
       if (physicsOn) {
         const st = FC.physics.step(game.model, game.R, game.shape, s1, h);
+        if (game.twin) game.twin.R = FC.physics.step(game.twin.model, game.twin.R, game.shape, s1, h).R; // same moves
         game.R = st.R;
         game.Omega = st.Omega; // body-frame angular velocity over this sub-step (for the live plots)
         game.clock += h; // simulated time while the body moves freely (plots' time axis)
@@ -742,6 +761,8 @@
     // Size picker: hidden where it doesn't apply (Challenge, lessons, Model 0).
     $("size-field").classList.toggle("mode-hidden", !sizeApplies() || !game.model.opts);
     $("size-note").classList.toggle("mode-hidden", !sizeApplies() || !game.model.opts);
+    $("twin-field").classList.toggle("mode-hidden", !sizeApplies() || !game.model.opts);
+    for (const o of $("twin-select").options) o.disabled = o.value === (game.model.size || "regular");
     // The computer-found ("Optimized") moves were found for the regular cat only.
     const opt = $("strategy").querySelector('option[value="optimized"]'), notRegular = (game.model.size || "regular") !== "regular";
     opt.disabled = notRegular;
@@ -845,6 +866,15 @@
     catSize = $("size-select").value; store.set("size", catSize);
     applySize();
   });
+  $("twin-select").innerHTML = `<option value="none">Nobody</option>` +
+    Object.entries(FC.CAT_SIZES || {}).map(([k, z]) => `<option value="${k}">${z.label}</option>`).join("");
+  $("twin-select").value = twinSize;
+  $("twin-select").addEventListener("change", () => {
+    twinSize = $("twin-select").value; store.set("twin", twinSize);
+    reset(); // both cats start together
+  });
+  $("com-on").checked = store.get("com", false);
+  $("com-on").addEventListener("change", () => store.set("com", $("com-on").checked));
   // Live plots: on by default on computers, off on phones (small screen); remembered.
   $("plots-on").checked = store.get("plots", !TOUCH);
   $("plots-on").addEventListener("change", () => store.set("plots", $("plots-on").checked));
@@ -1038,6 +1068,19 @@
       controls.targets = { ...game.shape };
     }
     renderer.updateCat(game.shape, game.R, game.pos);
+    renderer.setCom($("com-on").checked && !menu.open);
+    renderer.showTwin(!menu.open);
+    // the camera looks at the point halfway between the two cats (or at the cat alone, and in the menu)
+    const twinOn = !!game.twin && !menu.open;
+    renderer.orbit.target.x = twinOn ? TWIN_OFFSET[0] / 2 : 0;
+    renderer.orbit.target.z = twinOn ? TWIN_OFFSET[2] / 2 : 0;
+    if (game.twin && !menu.open) {
+      // at the cat's height, but never through the ground (a twin landing crooked rests on its lowest point)
+      const low = FC.sim.lowestPoint(game.twin.model, game.twin.R, game.shape, game.pos[1]);
+      const tp = [game.pos[0] + TWIN_OFFSET[0], game.pos[1] + Math.max(0, -low), game.pos[2] + TWIN_OFFSET[2]];
+      renderer.updateTwin(game.shape, game.twin.R, tp, game.pos, [
+        `${sizeName(game.model)} · feet ${feetOff(game.model, game.R)}°`, `${sizeName(game.twin.model)} · feet ${feetOff(game.twin.model, game.twin.R)}°`]);
+    }
     renderer.setWind(!menu.open && game.phase === "falling" ? game.vy : 0); // wind streaks grow with falling speed
     renderer.setTargetY(menu.open ? MENU_TARGET_Y : Math.max(0.35, game.pos[1]), true);
     renderer.render();
