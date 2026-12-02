@@ -100,8 +100,19 @@
     setModel("B");
   }
 
+  // Cat size (side panel): the picked size is used everywhere except Challenge and the lessons, which keep
+  // the regular cat so their levels and numbers stay the same. Model 0 has no sizes.
+  let catSize = store.get("size", "regular");
+  const sizeApplies = () => game.mode !== "challenge" && !document.body.classList.contains("in-lesson");
+  const sized = (base) => (base.opts && FC.sizedModel ? FC.sizedModel(base, sizeApplies() ? catSize : "regular") : base);
+  // Rebuild the cat if the size that should apply changed (mode switch, lesson start or end, new pick).
+  function applySize() {
+    const base = FC.models.find((m) => m.id === game.model.id);
+    if (base && sized(base) !== game.model) setModel(base.id);
+  }
+
   function setModel(id) {
-    game.model = FC.models.find((m) => m.id === id);
+    game.model = sized(FC.models.find((m) => m.id === id));
     $("model-desc").textContent = game.model.description;
     // A Watch-mode starting pose belongs to the old model (other controls): never restore it on the new one.
     game.watchPose = null;
@@ -726,7 +737,16 @@
   }
 
   function updateSetupUi() {
+    applySize(); // the cat's size follows the mode (Challenge and lessons: regular)
     const ch = game.mode === "challenge", fl = game.mode === "float";
+    // Size picker: hidden where it doesn't apply (Challenge, lessons, Model 0).
+    $("size-field").classList.toggle("mode-hidden", !sizeApplies() || !game.model.opts);
+    $("size-note").classList.toggle("mode-hidden", !sizeApplies() || !game.model.opts);
+    // The computer-found ("Optimized") moves were found for the regular cat only.
+    const opt = $("strategy").querySelector('option[value="optimized"]'), notRegular = (game.model.size || "regular") !== "regular";
+    opt.disabled = notRegular;
+    opt.textContent = notRegular ? "Optimized (regular-size cat only)" : "Optimized (found by the computer)";
+    if (notRegular && $("strategy").value === "optimized") $("strategy").value = "reflex";
     $("height").disabled = ch || fl;
     $("speed").disabled = ch;
     $("start").disabled = ch;
@@ -785,6 +805,7 @@
   // Watch mode: the computer-found move for this start, if one exists and is selected.
   function optimizedStart() {
     if (game.mode !== "watch" || zeroG() || $("strategy").value !== "optimized" || +$("pitch").value !== 0) return null;
+    if ((game.model.size || "regular") !== "regular") return null; // found for the regular cat only
     return FC.pilots.optimizedFor(game.model, +$("roll").value);
   }
 
@@ -817,6 +838,13 @@
   $("speed").addEventListener("input", updateSetupUi);
   $("air-on").addEventListener("change", () => { if (game.phase !== "falling") reset(); });
   $("strategy").addEventListener("change", updateSetupUi);
+  // Size picker: the five builds, remembered in this browser.
+  $("size-select").innerHTML = Object.entries(FC.CAT_SIZES || {}).map(([k, z]) => `<option value="${k}">${z.label}</option>`).join("");
+  $("size-select").value = catSize;
+  $("size-select").addEventListener("change", () => {
+    catSize = $("size-select").value; store.set("size", catSize);
+    applySize();
+  });
   // Live plots: on by default on computers, off on phones (small screen); remembered.
   $("plots-on").checked = store.get("plots", !TOUCH);
   $("plots-on").addEventListener("change", () => store.set("plots", $("plots-on").checked));
@@ -1222,6 +1250,7 @@
     if (lesson) lesson.destroy();
     lesson = null;
     document.body.classList.remove("in-lesson", "lesson-model0");
+    applySize(); // back to the picked cat size
   }
 
   // The Lessons screen: an overlay like the main menu (the menu's turning cat stays behind it).

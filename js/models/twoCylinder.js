@@ -19,6 +19,38 @@
 var FC = (globalThis.FC = globalThis.FC || {});
 FC.models = FC.models || [];
 
+// Cat sizes (picked in the side panel; Challenge and the lessons always use "regular"). bodyScale multiplies
+// the body segments' masses, legMass is each leg's mass (kg), and belly is extra fat (kg) on each big body
+// segment (both halves; model D's chest and hips), hung below the spine at depth d (m) as a blob of radius rb (m).
+// Measured on model B (one bend-and-sweep / one tuck-and-turn cycle): skinny 121°/66°, fit 111°/70°,
+// regular 123°/65°, chubby 110°/48°, very fat 88°/30°: belly fat sits away from the spine and slows every move.
+FC.CAT_SIZES = {
+  skinny: { label: "Skinny", bodyScale: 1.35 / 1.6, legMass: 0.18, belly: 0, d: 0, rb: 0 },
+  fit: { label: "Fit", bodyScale: 1.5 / 1.6, legMass: 0.25, belly: 0, d: 0, rb: 0 },
+  regular: { label: "Regular", bodyScale: 1, legMass: 0.2, belly: 0, d: 0, rb: 0 },
+  chubby: { label: "Chubby", bodyScale: 1, legMass: 0.22, belly: 0.5, d: 0.075, rb: 0.045 },
+  veryFat: { label: "Oh lord he coming", bodyScale: 1, legMass: 0.25, belly: 1.2, d: 0.09, rb: 0.06 },
+};
+
+// The same cat model in another size: rebuilt from its own options with the size's masses (its reflex
+// re-tunes itself, since it is computed from the model's own physics). Regular gives the original model back.
+FC.sizedModel = function (base, size) {
+  const z = FC.CAT_SIZES[size];
+  if (!z || !base.opts) return base;
+  if (size === (base.size || "regular")) return base;
+  const root = base.baseModel || base;
+  if (size === "regular") return root;
+  root.sizes = root.sizes || {}; // built once per size (so its reflex is tuned once), then reused
+  if (root.sizes[size]) return root.sizes[size];
+  const P = { ...root.opts.params };
+  for (const k of ["halfMass", "chestMass", "waistMass", "hipMass"]) if (P[k]) P[k] *= z.bodyScale;
+  Object.assign(P, { legMass: z.legMass, bellyMass: z.belly, bellyDepth: z.d, bellyR: z.rb });
+  const m = FC.makeTwoCylinderModel({ ...root.opts, params: P, size });
+  for (const k of ["challengeScale", "challengeSpeedScale"]) if (root[k] !== undefined) m[k] = root[k];
+  m.baseModel = root;
+  return (root.sizes[size] = m);
+};
+
 FC.makeTwoCylinderModel = function (opts) {
   const { v, mul, mv, rot, diag } = FC.m3;
   const deg = Math.PI / 180;
@@ -135,6 +167,11 @@ FC.makeTwoCylinderModel = function (opts) {
       const seg = flexible ? ["chest", "waist", "hips"][j] : h.head ? "front half" : "back half";
       const legs = h.head ? "front legs" : "back legs";
       out.push({ m: h.m, I: h.I, R: h.R, p: h.center, part: seg });
+      // belly fat (bigger sizes): a solid blob under the spine of each big segment, moving with it
+      if (P.bellyMass > 0 && (h.head || h.tail)) {
+        const Ib = 0.4 * P.bellyMass * P.bellyR * P.bellyR;
+        out.push({ m: P.bellyMass, I: diag(Ib, Ib, Ib), R: h.R, p: v.add(h.center, mv(h.R, [0, 0, -P.bellyDepth])), part: seg });
+      }
       for (const leg of h.legs) for (const q of leg.masses) out.push({ m: q.m, I: null, R: null, p: q.p, part: legs });
     });
     return out;
@@ -440,6 +477,7 @@ FC.makeTwoCylinderModel = function (opts) {
     autopilot: bendable ? autopilot : twistAutopilot,
     coach: bendable ? coach : twistCoach,
     pumpSteps, runSteps, getPumpGain, getPumpTable, pumpBend, getCycleGain, cycleSteps, combine, split, // exposed for tests
+    opts, size: opts.size || "regular", // (FC.sizedModel rebuilds the cat in another size from these)
   };
   return model;
 };

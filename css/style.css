@@ -548,7 +548,7 @@ body.touch-play #touchpad { justify-content: center; }
   color: #d6dbe4; font-size: 12.5px; line-height: 1.4; }
 #tip[hidden] { display: none; }
 @media (hover: hover) and (pointer: fine) {
-  #model-desc, #mode-desc, #strategy-note, #body-note, #keys-hint, #zerog-note, #controls .ctrl-hint { display: none; }
+  #model-desc, #size-note, #mode-desc, #strategy-note, #body-note, #keys-hint, #zerog-note, #controls .ctrl-hint { display: none; }
   .has-tip { cursor: help; }
   label.has-tip, h2.has-tip { text-decoration: underline dotted rgba(255, 255, 255, 0.35); text-underline-offset: 3px; }
 }

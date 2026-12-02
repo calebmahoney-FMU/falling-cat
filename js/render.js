@@ -709,6 +709,14 @@ FC.Renderer = class {
         const cap = shadow(new THREE.Mesh(new THREE.SphereGeometry(P.radius, 24, 16), fur));
         cap.position.x = fwd * len;
         g.add(cap);
+        // belly fat (the bigger sizes): a soft bulge under the half, bigger with the fat's mass (looks only;
+        // the physics carries the fat as a blob under the spine, js/models/twoCylinder.js)
+        if (P.bellyMass > 0) {
+          const bel = shadow(new THREE.Mesh(new THREE.SphereGeometry(1, 28, 18), belly));
+          bel.position.set((fwd * len) / 2, 0, -P.radius * 0.35);
+          bel.scale.set(len * 0.48, P.radius + P.bellyR * 0.5, P.radius * 0.65 + P.bellyR);
+          g.add(bel);
+        }
       }
       return g;
     };
@@ -789,7 +797,8 @@ FC.Renderer = class {
     // Legs: one cylinder per leg segment, re-oriented each frame, with paws
     // and (jointed legs) a ball at each knee/elbow.
     const legs = [];
-    const thick = model.jointed ? 1.25 : 1;
+    // (heavier legs, as in the Fit and fatter sizes, are drawn a little thicker: width ∝ √mass)
+    const thick = (model.jointed ? 1.25 : 1) * Math.sqrt((P.legMass || 0.2) / 0.2);
     const legGeom = new THREE.CylinderGeometry(0.017 * thick, 0.015 * thick, 1, 14);
     const pawGeom = new THREE.SphereGeometry(0.02 * thick, 14, 10);
     const kneeGeom = new THREE.SphereGeometry(0.017 * thick, 12, 10);
