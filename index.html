@@ -6,6 +6,11 @@
 <title>CatGrav</title>
 <!-- Installable app (PWA): manifest, icons and theme colour for the phone's app shell. -->
 <link rel="manifest" href="manifest.webmanifest">
+<script>
+  // The local test copy (localhost) must not be installable: an app installed from it only opens while the
+  // test server runs. Removing the manifest here means only the real website offers "Install app".
+  if (["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) document.querySelector('link[rel="manifest"]').remove();
+</script>
 <meta name="theme-color" content="#12151c">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
