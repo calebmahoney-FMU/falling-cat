@@ -559,12 +559,26 @@ FC.Renderer = class {
       label(mk.Llabels[i], p.name, p.color);
     });
     for (let i = m.parts.length; i < mk.L.length; i++) mk.L[i].visible = mk.Llabels[i].visible = false;
+    // Angular velocity of each part (ω = L / I): a small curved arrow around the axis, level with the part,
+    // turning the way the part turns (right-hand rule about q.axis), labelled with ω; faint when nearly still
+    (m.spins || []).forEach((q, i) => {
+      const g = mk.spins[i], lab = mk.spinLabels[i];
+      g.visible = lab.visible = true;
+      g.userData.mat.color.set(q.color); g.userData.mat.opacity = 0.2 + 0.4 * Math.min(1, q.strength);
+      const ax = V(q.axis).normalize();
+      g.position.copy(V(q.center)); g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), ax);
+      const side = new THREE.Vector3(0, 1, 0).addScaledVector(ax, -ax.y).normalize(); // above the ring
+      lab.position.copy(V(q.center)).addScaledVector(side, 0.12);
+      label(lab, q.name, q.color);
+    });
+    for (let i = (m.spins || []).length; i < mk.spins.length; i++) mk.spins[i].visible = mk.spinLabels[i].visible = false;
+    mk.turn.visible = false; // (the whole body's turning arrow: replaced by the per-part arrows above)
     // m.show (a Set of "I", "speed", "L", and "tilt" if asked for): only those plots' markers
     if (m.show) {
       const tiltOn = m.show.has("tilt");
       mk.up.visible = mk.back.visible = mk.upLabel.visible = mk.tiltLabel.visible = tiltOn;
       mk.arc.visible = mk.arc.visible && tiltOn;
-      mk.turn.visible = mk.turn.visible && m.show.has("speed");
+      if (!m.show.has("speed")) mk.spins.forEach((g, i) => (g.visible = mk.spinLabels[i].visible = false));
       if (!m.show.has("L")) mk.L.forEach((a, i) => (a.visible = mk.Llabels[i].visible = false));
       if (!m.show.has("I")) mk.I.forEach((r, i) => (r.visible = mk.Ilabels[i].visible = false));
     }
@@ -641,9 +655,18 @@ FC.Renderer = class {
     const L = [arrow(0xf29a3a), arrow(0x5fb3f0)], Llabels = [sprite("#f29a3a"), sprite("#5fb3f0")];
     // moment of inertia rings (radius set each frame)
     const I = [0, 1].map(() => top(new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.0028, 6, 64), mat(0xffffff)))), Ilabels = [sprite("#f29a3a"), sprite("#5fb3f0")];
-    group.add(up, back, arc, upLabel, tiltLabel, turn, ...L, ...Llabels, ...I, ...Ilabels);
+    // each part's angular velocity: a small 270° ring with an arrowhead around the axis, level with the part
+    const spinOf = () => {
+      const g = new THREE.Group(), sm = mat(0xffffff), rr = 0.07;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(rr, W, 6, 40, 1.5 * Math.PI), sm);
+      const head = new THREE.Mesh(new THREE.ConeGeometry(0.011, 0.03, 12), sm);
+      head.position.set(0, -rr, 0); head.rotation.set(0, 0, -Math.PI / 2);
+      g.add(ring, head); g.userData.mat = sm; return top(g);
+    };
+    const spins = [spinOf(), spinOf()], spinLabels = [sprite("#f29a3a"), sprite("#5fb3f0")];
+    group.add(up, back, arc, upLabel, tiltLabel, turn, ...L, ...Llabels, ...I, ...Ilabels, ...spins, ...spinLabels);
     this.scene.add(group);
-    return { group, up, upLabel, back, arc, tiltLabel, turn, turnLabel, turnMat: cm, L, Llabels, I, Ilabels };
+    return { group, up, upLabel, back, arc, tiltLabel, turn, turnLabel, turnMat: cm, L, Llabels, I, Ilabels, spins, spinLabels };
   }
 
   // Build the cat visual for a model whose geometry() returns body segments.

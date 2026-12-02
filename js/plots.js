@@ -5,15 +5,18 @@
 //                         centre of mass (10⁻³ kg·m²): Σ x̂ᵀ I_C x̂ + m (r_y² + r_z²) over the part's bodies
 //                         (each body's own inertia tensor plus the parallel-axis term). It changes when
 //                         legs fold or spread: mass moves toward or away from the axis.
-//   Angular velocity ω    how fast the body is rotating, |ω⃗| in degrees per second (the body frame's
-//                         angular velocity, i.e. the back half's).
+//   Angular velocity ω    how fast each of the same two parts turns about the same axis, in degrees per second:
+//                         ω = L / I, the average rate at which the part's mass circles the axis (a part is
+//                         several bodies that don't all rotate together, so this is its one meaningful rate,
+//                         and L = Iω holds for each part).
 //   Angular momentum L    the same two parts' angular momentum along the long axis, L⃗·x̂, and their
 //                         total, which stays at zero: the parts always mirror each other (conservation).
 //   The pair of parts is front half vs back half, or body vs legs, whichever is doing the work (in a
 //   mirror-symmetric bend and twist each half's legs cancel its own spin, so front and back are both ~0).
 //
 // Samples are pushed by the game each frame:
-//   { t, speed (deg/s), fb: [front, back], bl: [body, legs], total (kg·m²/s), I: { fb: [..], bl: [..] } (kg·m²) }.
+//   { t, speed (deg/s, the reference frame), fb / bl / fbY / blY: [part, part] (kg·m²/s), total / totalY,
+//     I: { fb, bl } (kg·m², long axis), omega: { fb, bl, fbY, blY } (deg/s) }.
 var FC = (globalThis.FC = globalThis.FC || {});
 
 FC.Plots = class {
@@ -29,7 +32,7 @@ FC.Plots = class {
       block("I", `<i class="pl-sw" style="--c:#c3a6ff"></i>Moment of inertia <var>I</var>`, "10⁻³ kg·m²",
         "How hard each part is to spin about the body's long axis: mass far from the axis counts more" + tip) +
       block("speed", `<i class="pl-sw" style="--c:#79e3ff"></i>Angular velocity <var>ω</var>`, "°/s",
-        "How fast the body is rotating: the size of its angular velocity" + tip) +
+        "How fast each part turns about the axis: ω = L / I, the average rate its mass circles the axis (so L = Iω for each part)" + tip) +
       block("L", `Angular momentum <span class="vc">L</span>`, "",
         "Two parts of the body, along its length: they always cancel, so the total stays 0 (it is conserved)" + tip);
     this.cv = {}; this.legends = {};
@@ -108,11 +111,14 @@ FC.Plots = class {
       { color: cols[0], get: (p) => p.I[k][0] * 1e3, width: 2 },
       { color: cols[1], get: (p) => p.I[k][1] * 1e3, width: 2 },
     ]);
-    // Angular velocity: from 0 up to the largest so far.
-    this.legend("speed", ["|ω|"], [C.speed], false);
-    const top = Math.max(90, ...S.map((p) => p.speed)) * 1.1;
-    this.plot("speed", t0, t1, { lo: 0, hi: top, ticks: [[top / 1.1, (top / 1.1).toFixed(0)], [0, "0"]] },
-      [{ color: C.speed, get: (p) => p.speed, width: 2.2 }]);
+    // Angular velocity of the same two parts, ω = L / I about the same axis as the momentum plot (°/s, signed:
+    // the two parts turn opposite ways). Symmetric about 0.
+    this.legend("speed", names, cols, false);
+    const wTop = Math.max(30, ...S.map((p) => Math.max(Math.abs(p.omega[kL][0]), Math.abs(p.omega[kL][1])))) * 1.12;
+    this.plot("speed", t0, t1, { lo: -wTop, hi: wTop, ticks: [[wTop / 1.12, (wTop / 1.12).toFixed(0)], [0, "0"], [-wTop / 1.12, (-wTop / 1.12).toFixed(0)]] }, [
+      { color: cols[0], get: (p) => p.omega[kL][0], width: 2 },
+      { color: cols[1], get: (p) => p.omega[kL][1], width: 2 },
+    ]);
     // Angular momentum: the two parts filled so their mirror image is easy to see, and the total. Symmetric about 0.
     this.legend("L", names, cols, true);
     const m = Math.max(1e-4, ...S.map((p) => Math.max(Math.abs(p[kL][0]), Math.abs(p[kL][1])))) * 1.15;
