@@ -697,19 +697,21 @@ FC.Renderer = class {
     // (or in) from the spine, most at the waist (the spine joint) and less toward the shoulders and rump, with the
     // belly side sagging most, so a fat cat is one round, low-slung barrel instead of a tube.
     const [lw, ld, lt] = P.look || [0, 0, 0];
-    const shaped = (geom, fwd, len) => {
+    // The belly sags most under the back half, just in front of the hind legs (the "primordial pouch"), not mid-body.
+    const sag = (t, tail) => 0.55 * (1 - 0.9 * t * t) + (tail ? 0.75 * Math.exp(-(((t - 0.55) / 0.28) ** 2)) : 0);
+    const shaped = (geom, fwd, len, tail) => {
       if (!lw && !ld && !lt) return geom;
       const pos = geom.attributes.position;
       for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i), t = Math.min(1, Math.max(0, (x * fwd) / len)), f = 1 - 0.9 * t * t;
-        const z = pos.getZ(i);
-        pos.setY(i, pos.getY(i) * (1 + lw * f));
-        pos.setZ(i, z * (1 + (z < 0 ? ld : lt) * f));
+        const z = pos.getZ(i), down = ld > 0 ? sag(t, tail) : f;
+        pos.setY(i, pos.getY(i) * (1 + lw * (ld > 0 ? Math.max(f, down * 0.9) : f)));
+        pos.setZ(i, z * (1 + (z < 0 ? ld * down : lt * f)));
       }
       geom.computeVertexNormals();
       return geom;
     };
-    const segment = (fwd, len, endCap) => {
+    const segment = (fwd, len, endCap, tail) => {
       const g = new THREE.Group();
       g.matrixAutoUpdate = false;
       const geomTop = new THREE.CylinderGeometry(P.radius, P.radius, len, 32, 12, true, -Math.PI / 2, Math.PI);
@@ -717,18 +719,18 @@ FC.Renderer = class {
       for (const [geom, mat] of [[geomTop, backFur], [geomBot, belly]]) {
         geom.rotateZ(-Math.PI / 2); // cylinder axis Y -> X; theta=0 lands on +Z (dorsal)
         geom.translate((fwd * len) / 2, 0, 0);
-        g.add(shadow(new THREE.Mesh(shaped(geom, fwd, len), mat)));
+        g.add(shadow(new THREE.Mesh(shaped(geom, fwd, len, tail), mat)));
       }
-      g.add(shadow(new THREE.Mesh(shaped(new THREE.SphereGeometry(P.radius * 0.98, 24, 16), fwd, len), fur))); // spine joint
+      g.add(shadow(new THREE.Mesh(shaped(new THREE.SphereGeometry(P.radius * 0.98, 24, 16), fwd, len, tail), fur))); // spine joint
       if (endCap) {
         const capGeom = new THREE.SphereGeometry(P.radius, 24, 16).translate(fwd * len, 0, 0);
-        g.add(shadow(new THREE.Mesh(shaped(capGeom, fwd, len), fur)));
+        g.add(shadow(new THREE.Mesh(shaped(capGeom, fwd, len, tail), fur)));
       }
       return g;
     };
 
     const geo0 = model.geometry(FC.sim.neutral(model));
-    const segs = geo0.map((sg) => segment(sg.fwd, sg.len, sg.head || sg.tail));
+    const segs = geo0.map((sg) => segment(sg.fwd, sg.len, sg.head || sg.tail, !!sg.tail));
     const front = segs[geo0.findIndex((sg) => sg.head)];
     const back = segs[geo0.findIndex((sg) => sg.tail)];
     const backLen = geo0.find((sg) => sg.tail).len;

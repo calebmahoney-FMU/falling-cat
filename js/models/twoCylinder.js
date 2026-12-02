@@ -29,7 +29,7 @@ FC.CAT_SIZES = {
   fit: { label: "Fit", bodyScale: 1.5 / 1.6, legMass: 0.25, belly: 0, d: 0, rb: 0, look: [-0.1, -0.2, 0] },
   regular: { label: "Regular", bodyScale: 1, legMass: 0.2, belly: 0, d: 0, rb: 0, look: [0, 0, 0] },
   chubby: { label: "Chubby", bodyScale: 1, legMass: 0.22, belly: 0.5, d: 0.075, rb: 0.045, look: [0.45, 1.0, 0.25] },
-  veryFat: { label: "Oh lord he coming", bodyScale: 1, legMass: 0.25, belly: 1.2, d: 0.09, rb: 0.06, look: [0.9, 2.0, 0.5] },
+  veryFat: { label: "Oh Lord He Coming", bodyScale: 1, legMass: 0.25, belly: 1.2, d: 0.09, rb: 0.06, look: [0.68, 1.5, 0.38] },
 };
 
 // look = [sides, belly, back]: how much rounder (or slimmer) the drawn body is at the waist (js/render.js; looks only).
@@ -171,8 +171,10 @@ FC.makeTwoCylinderModel = function (opts) {
       out.push({ m: h.m, I: h.I, R: h.R, p: h.center, part: seg });
       // belly fat (bigger sizes): a solid blob under the spine of each big segment, moving with it
       if (P.bellyMass > 0 && (h.head || h.tail)) {
-        const Ib = 0.4 * P.bellyMass * P.bellyR * P.bellyR;
-        out.push({ m: P.bellyMass, I: diag(Ib, Ib, Ib), R: h.R, p: v.add(h.center, mv(h.R, [0, 0, -P.bellyDepth])), part: seg });
+        // A cat's fat hangs mostly at the back (the "primordial pouch", in front of the hind legs): 30% of it
+        // under the front half, 70% under the back half, the back blob hanging lower.
+        const mb = P.bellyMass * (h.tail ? 1.4 : 0.6), Ib = 0.4 * mb * P.bellyR * P.bellyR;
+        out.push({ m: mb, I: diag(Ib, Ib, Ib), R: h.R, p: v.add(h.center, mv(h.R, [0, 0, -P.bellyDepth * (h.tail ? 1.2 : 0.8)])), part: seg });
       }
       for (const leg of h.legs) for (const q of leg.masses) out.push({ m: q.m, I: null, R: null, p: q.p, part: legs });
     });
