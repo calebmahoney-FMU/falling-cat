@@ -1094,7 +1094,7 @@
         `${sizeName(game.model)} · feet ${feetOff(game.model, game.R)}°`, `${sizeName(game.twin.model)} · feet ${feetOff(game.twin.model, game.twin.R)}°`]);
     }
     renderer.setWind(!menu.open && game.phase === "falling" ? game.vy : 0); // wind streaks grow with falling speed
-    renderer.setTargetY(menu.open ? MENU_TARGET_Y : Math.max(0.35, game.pos[1]), true);
+    renderer.setTargetY(menu.open ? MENU_TARGET_Y : Math.max(0.35, game.pos[1]), true, realDt);
     renderer.render();
     controls.show(game.shape);
     touchpad.show(game.shape);

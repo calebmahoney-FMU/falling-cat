@@ -974,9 +974,15 @@ FC.Renderer = class {
     cat.com.position.set(pos[0], pos[1], pos[2]);
   }
 
-  setTargetY(y, smooth) {
+  // The camera's aim follows the cat's height. Smoothed over a fixed time (not per frame, so a slow frame rate doesn't
+  // make it lag more), and never more than a small fraction of the camera distance behind, so even a cat falling at
+  // top speed (~30 m/s) stays near the middle of the screen.
+  setTargetY(y, smooth, dt = 1 / 60) {
     const t = this.orbit.target;
-    t.y = smooth ? t.y + (y - t.y) * 0.15 : y;
+    if (!smooth) { t.y = y; return; }
+    t.y += (y - t.y) * (1 - Math.exp(-dt / 0.06));
+    const maxOff = 0.12 * this.orbit.dist;
+    t.y = Math.min(y + maxOff, Math.max(y - maxOff, t.y));
   }
 
   // The default three-quarter view, clear of the building.
