@@ -698,39 +698,44 @@ FC.Renderer = class {
     // belly side sagging most, so a fat cat is one round, low-slung barrel instead of a tube.
     const [lw, ld, lt] = P.look || [0, 0, 0];
     // The belly sags most under the back half, just in front of the hind legs (the "primordial pouch"), not mid-body.
-    const sag = (t, tail) => 0.55 * (1 - 0.9 * t * t) + (tail ? 0.75 * Math.exp(-(((t - 0.55) / 0.28) ** 2)) : 0);
-    const shaped = (geom, fwd, len, tail) => {
+    // One smooth curve along the whole belly: u runs 0 at the shoulders to 1 at the hips (0.5 = spine joint); the sag
+    // rises gently from the chest, peaks at u ≈ 0.65 (just in front of the hind legs) and rounds off toward the hips.
+    const sag = (t, role) => {
+      const u = role === "tail" ? 0.5 + 0.5 * t : role === "head" ? 0.5 - 0.5 * t : 0.5;
+      return 0.1 + 0.9 * Math.sin(Math.PI * u ** 1.61) ** 1.3;
+    };
+    const shaped = (geom, fwd, len, role) => {
       if (!lw && !ld && !lt) return geom;
       const pos = geom.attributes.position;
       for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i), t = Math.min(1, Math.max(0, (x * fwd) / len)), f = 1 - 0.9 * t * t;
-        const z = pos.getZ(i), down = ld > 0 ? sag(t, tail) : f;
+        const z = pos.getZ(i), down = ld > 0 ? sag(t, role) : f;
         pos.setY(i, pos.getY(i) * (1 + lw * (ld > 0 ? Math.max(f, down * 0.9) : f)));
         pos.setZ(i, z * (1 + (z < 0 ? ld * down : lt * f)));
       }
       geom.computeVertexNormals();
       return geom;
     };
-    const segment = (fwd, len, endCap, tail) => {
+    const segment = (fwd, len, endCap, role) => {
       const g = new THREE.Group();
       g.matrixAutoUpdate = false;
-      const geomTop = new THREE.CylinderGeometry(P.radius, P.radius, len, 32, 12, true, -Math.PI / 2, Math.PI);
-      const geomBot = new THREE.CylinderGeometry(P.radius, P.radius, len, 32, 12, true, Math.PI / 2, Math.PI);
+      const geomTop = new THREE.CylinderGeometry(P.radius, P.radius, len, 40, 24, true, -Math.PI / 2, Math.PI);
+      const geomBot = new THREE.CylinderGeometry(P.radius, P.radius, len, 40, 24, true, Math.PI / 2, Math.PI);
       for (const [geom, mat] of [[geomTop, backFur], [geomBot, belly]]) {
         geom.rotateZ(-Math.PI / 2); // cylinder axis Y -> X; theta=0 lands on +Z (dorsal)
         geom.translate((fwd * len) / 2, 0, 0);
-        g.add(shadow(new THREE.Mesh(shaped(geom, fwd, len, tail), mat)));
+        g.add(shadow(new THREE.Mesh(shaped(geom, fwd, len, role), mat)));
       }
-      g.add(shadow(new THREE.Mesh(shaped(new THREE.SphereGeometry(P.radius * 0.98, 24, 16), fwd, len, tail), fur))); // spine joint
+      g.add(shadow(new THREE.Mesh(shaped(new THREE.SphereGeometry(P.radius * 0.98, 24, 16), fwd, len, role), fur))); // spine joint
       if (endCap) {
         const capGeom = new THREE.SphereGeometry(P.radius, 24, 16).translate(fwd * len, 0, 0);
-        g.add(shadow(new THREE.Mesh(shaped(capGeom, fwd, len, tail), fur)));
+        g.add(shadow(new THREE.Mesh(shaped(capGeom, fwd, len, role), fur)));
       }
       return g;
     };
 
     const geo0 = model.geometry(FC.sim.neutral(model));
-    const segs = geo0.map((sg) => segment(sg.fwd, sg.len, sg.head || sg.tail, !!sg.tail));
+    const segs = geo0.map((sg) => segment(sg.fwd, sg.len, sg.head || sg.tail, sg.tail ? "tail" : sg.head ? "head" : "mid"));
     const front = segs[geo0.findIndex((sg) => sg.head)];
     const back = segs[geo0.findIndex((sg) => sg.tail)];
     const backLen = geo0.find((sg) => sg.tail).len;
