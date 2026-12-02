@@ -33,7 +33,14 @@ FC.Controls = class {
       const wrap = document.createElement("div");
       wrap.className = "ctrl";
       wrap.innerHTML = `<div class="ctrl-head"><span>${c.label}</span><b></b></div>`;
-      if (c.type === "dial") {
+      if (c.type === "dial" && c.mini) {
+        // compact one-line dial (the tail): a small circle showing where it points, laps swept, no end stops
+        wrap.classList.add("ctrl-mini");
+        wrap.innerHTML = `<div class="ctrl-head"><span>${c.label}</span><canvas class="dial mini" width="64" height="64"></canvas><b></b></div>`;
+        const canvas = wrap.querySelector("canvas");
+        this.bindDial(canvas, c);
+        this.els[c.key] = { c, valEl: wrap.querySelector(".ctrl-head b"), canvas, mini: true };
+      } else if (c.type === "dial") {
         wrap.innerHTML += `<div class="dial-wrap"><canvas class="dial" width="224" height="224"></canvas>
           <div class="dial-side">Laps swept<b class="laps">0.0</b><span class="ctrl-hint">${c.hint}</span></div></div>`;
         const canvas = wrap.querySelector("canvas");
@@ -54,6 +61,7 @@ FC.Controls = class {
       this.container.appendChild(wrap);
     }
     this.dialStart = 0;
+    this.tailStart = 0; // where the tail started, for its lap count
     this.selected = null;
     this.showAllowed();
   }
@@ -92,7 +100,7 @@ FC.Controls = class {
     const angleAt = (e) => {
       const r = canvas.getBoundingClientRect();
       const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
-      return Math.atan2(-dx, dy); // 0 = belly (bottom), +90 = cat's left (screen left)
+      return c.mini ? Math.atan2(-dx, -dy) : Math.atan2(-dx, dy); // 0 = belly (bottom; the mini dial: top), +90 = cat's left (screen left)
     };
     const set = (e) => {
       if (!this.enabled) return;
@@ -139,8 +147,12 @@ FC.Controls = class {
   // Reflect actual shape and targets in the panel.
   show(shape) {
     for (const key in this.els) {
-      const { c, valEl, input, toUi, canvas, laps } = this.els[key];
-      if (c.type === "dial") {
+      const { c, valEl, input, toUi, canvas, laps, mini } = this.els[key];
+      if (mini) {
+        const lapsN = (shape[key] - this.tailStart) / (2 * Math.PI);
+        valEl.textContent = `${lapsN >= 0 ? "" : "−"}${Math.abs(lapsN).toFixed(1)} laps`;
+        this.drawMini(canvas, shape[key]);
+      } else if (c.type === "dial") {
         const deg = ((((shape[key] * 180) / Math.PI) % 360) + 360) % 360;
         valEl.textContent = `${deg.toFixed(0)}° ${this.dirName(deg)}`;
         laps.textContent = ((shape[key] - this.dialStart) / (2 * Math.PI)).toFixed(1);
@@ -157,6 +169,18 @@ FC.Controls = class {
         if (document.activeElement !== input) input.value = toUi(this.targets[key]);
       }
     }
+  }
+
+  // The tail seen from behind: where it points around its cone (0 = up, + = toward the cat's left).
+  drawMini(canvas, a) {
+    const g = canvas.getContext("2d"), W = canvas.width, cx = W / 2, R = W * 0.4;
+    g.clearRect(0, 0, W, W);
+    g.strokeStyle = "#313a4b"; g.lineWidth = 4;
+    g.beginPath(); g.arc(cx, cx, R, 0, 2 * Math.PI); g.stroke();
+    const x = cx - R * Math.sin(a), y = cx - R * Math.cos(a);
+    g.strokeStyle = "#f29a3a"; g.lineWidth = 5; g.lineCap = "round";
+    g.beginPath(); g.moveTo(cx, cx); g.lineTo(x, y); g.stroke();
+    g.fillStyle = "#f29a3a"; g.beginPath(); g.arc(x, y, 6, 0, 2 * Math.PI); g.fill();
   }
 
   dirName(deg) {

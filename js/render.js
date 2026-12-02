@@ -784,12 +784,16 @@ FC.Renderer = class {
     front.add(head);
 
     // Tail on the back segment (visual only, massless in every model): thick at the base, tapering to the tip.
-    const tailCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-backLen - 0.03, 0, 0.02),
-      new THREE.Vector3(-backLen - 0.12, 0, 0.06),
-      new THREE.Vector3(-backLen - 0.2, 0, 0.14),
-      new THREE.Vector3(-backLen - 0.22, 0, 0.24),
-    ]);
+    // It is the physics' tail (model.tail: a rod from `base`, at `cone` from straight back, length `len`), drawn
+    // gently curved about that line, in a group hinged at its base that turns about the body's long axis with the sweep.
+    const T = model.tail || { base: [-0.03, 0, 0.02], cone: 49 * Math.PI / 180, len: 0.29 };
+    const tailG = new THREE.Group();
+    tailG.position.set(-backLen + T.base[0], T.base[1], T.base[2]);
+    const along = (u, bow) => { // a point u of the way along the rod, bowed `bow` m off it (drooping back and down, like a relaxed tail)
+      const c = Math.cos(T.cone), sn = Math.sin(T.cone);
+      return new THREE.Vector3(-c * u * T.len - sn * bow, 0, sn * u * T.len - c * bow);
+    };
+    const tailCurve = new THREE.CatmullRomCurve3([along(0, 0), along(0.33, 0.035), along(0.7, 0.03), along(1, 0)]);
     const TS = 32, RS = 10, tr = model.jointed ? 0.02 : 0.017;
     const tailGeom = new THREE.TubeGeometry(tailCurve, TS, tr, RS);
     const tp = tailGeom.attributes.position, c = new THREE.Vector3(), q = new THREE.Vector3();
@@ -803,10 +807,11 @@ FC.Renderer = class {
       }
     }
     tailGeom.computeVertexNormals();
-    back.add(shadow(new THREE.Mesh(tailGeom, tailFur)));
+    tailG.add(shadow(new THREE.Mesh(tailGeom, tailFur)));
     const tip = new THREE.Mesh(new THREE.SphereGeometry(tr * 0.4, 10, 8), tailFur);
     tip.position.copy(tailCurve.getPointAt(1));
-    back.add(tip);
+    tailG.add(tip);
+    back.add(tailG);
 
     // Legs: one cylinder per leg segment, re-oriented each frame, with paws
     // and (jointed legs) a ball at each knee/elbow.
@@ -828,7 +833,7 @@ FC.Renderer = class {
 
     root.add(...segs);
     this.scene.add(root);
-    this.cat = { root, segs, legs, model };
+    this.cat = { root, segs, legs, model, tailG };
   }
 
   // Place the cat: R = cat-frame -> world rotation, pos = world COM position.
@@ -867,6 +872,7 @@ FC.Renderer = class {
   // Body segments and legs of a segmented cat at this shape (positions relative to its centre of mass).
   placeParts(cat, model, shape, com) {
     const { segs, legs } = cat;
+    if (cat.tailG) cat.tailG.rotation.x = -(shape.tail || 0); // the tail's sweep, about the rump's long axis
     const geo = model.geometry(shape);
     const up = new THREE.Vector3(0, 1, 0);
     let li = 0;

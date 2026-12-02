@@ -610,3 +610,25 @@ section.folded #controls, section.folded #neutral, section.folded #keys-hint, se
 
 /* two checkboxes on one line (Live plots, Centre of mass) */
 .check-row { display: flex; gap: 14px; flex-wrap: wrap; }
+/* the tail's one-line dial: label, a small circle you can drag round, laps */
+#controls .ctrl-mini .ctrl-head { align-items: center; gap: 8px; }
+#controls .ctrl-mini .ctrl-head b { margin-left: auto; }
+#controls .ctrl-mini canvas.dial.mini { width: 20px !important; height: 20px !important; max-width: 20px; flex: none; margin: 0; cursor: grab; touch-action: none; }
+/* Size and its comparison twin share one row: "Size [..] vs [..]" */
+.size-row { display: flex; gap: 8px; }
+.size-row .field { flex: 1 1 0; min-width: 0; }
+.size-row #twin-field { flex: 0.8 1 0; }
+.size-row .field.mode-hidden { display: none !important; }
+@media (hover: hover) and (pointer: fine) {
+  body:not(.touch-play) #panel .size-row .field:has(> select) { grid-template-columns: auto minmax(0, 1fr); }
+}
+.size-row select { min-width: 0; text-overflow: ellipsis; }
+.check-row .check { margin-top: 2px; margin-bottom: 2px; }
+/* the panel tightens its spacing when its contents would otherwise need a scrollbar (game.js fitPanel; model D, many controls) */
+@media (min-width: 761px) {
+  body:not(.touch-play) #panel.tight section { padding: 3px 0 !important; }
+  body:not(.touch-play) #panel.tight .field { margin-top: 1px !important; margin-bottom: 1px !important; }
+  body:not(.touch-play) #panel.tight #controls .ctrl { margin-top: 0 !important; margin-bottom: 0 !important; }
+  body:not(.touch-play) #panel.tight #controls .dial:not(.mini) { width: 60px; height: 60px; }
+  body:not(.touch-play) #panel.tight #mode-seg button { padding-top: 4px; padding-bottom: 4px; }
+}

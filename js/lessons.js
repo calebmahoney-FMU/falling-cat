@@ -355,6 +355,39 @@ FC.lessons = (function () {
           It's a fixed routine, though: from higher up, the adaptable reflex wins.`;
       },
     },
+    // ---------------------------------------------------------------- bonus
+    {
+      id: 10, title: "Bonus: the tail (model B)", tagline: "Sweep the tail round: the body turns back, a little.",
+      controls: ["tail"], // body controls this lesson needs
+      goal: "Turn the cat over using only its tail, floating with no clock.", math: "momentum",
+      setup(api, mem) {
+        api.start({ model: "B", mode: "float", inputs: { start: "upside", speed: 0.5, "coach-on": false } });
+        api.fx.ghost(true);
+        if (api.plotFocus) api.plotFocus({ pair: "bt" });
+        mem.r0 = rolled(api); mem.t0 = api.game.shape.tail || 0;
+      },
+      steps: [
+        { text: "Sweep the tail once round: hold <kbd>I</kbd> (or <kbd>U</kbd> the other way), or drag the small Tail dial round.",
+          short: "Sweep the tail once round.",
+          status: (api, mem) => `${f((100 * Math.abs((api.game.shape.tail || 0) - mem.t0)) / (2 * Math.PI))}% of a lap`,
+          check(api, mem) {
+            if (Math.abs((api.game.shape.tail || 0) - mem.t0) < 2 * Math.PI * 0.97) return false;
+            mem.lap = rolled(api) - mem.r0; mem.t1 = api.game.shape.tail; return true;
+          } },
+        { text: "Keep going: four more laps, the same way.", short: "Four more laps.",
+          status: (api, mem) => `${f(Math.abs((api.game.shape.tail || 0) - mem.t1) / (2 * Math.PI), 1)} of 4 laps`,
+          check(api, mem) {
+            if (Math.abs((api.game.shape.tail || 0) - mem.t1) < 4 * 2 * Math.PI * 0.97) return false;
+            mem.total = rolled(api) - mem.r0; return true;
+          } },
+      ],
+      viz: (api, mem) => viz.dial(rolled(api) - (mem.r0 || 0), "turned over (of 180°)", 180) +
+        `<div class="lv-note">Tail: ${f(Math.abs((api.game.shape.tail || 0) - (mem.t0 || 0)) / (2 * Math.PI), 1)} laps swept</div>`,
+      takeaway: (api, mem) => `Each lap of the tail turned the body about <b>${f(mem.lap)}°</b> the other way (five laps: ${f(mem.total)}°), against
+        about 120° for one sweep of the bent spine in lesson 6. It is the same law: the tail's angular momentum round the body's axis is matched by the
+        body's, the other way. But the tail is light (60 g, 1.5% of the cat) and stays close to the axis, so its moment of inertia is small and
+        the body barely turns. Real cats right themselves mainly with the spine and legs; tailless Manx cats land on their feet too.`,
+    },
   ].sort((a, b) => a.id - b.id); // listed and played in id order
 
   // ---------------------------------------------------------------- the lesson card (on the game screen)

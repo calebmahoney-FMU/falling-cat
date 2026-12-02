@@ -227,6 +227,7 @@
       game.shape = neutralShape();
     }
     controls.dialStart = game.shape.dir ?? game.shape.phi ?? 0;
+    controls.tailStart = game.shape.tail ?? 0;
     game.R = startOrientation();
     game.t = 0;
     game.L = 0;
@@ -283,6 +284,7 @@
       controls.reset();
       game.shape = neutralShape();
       controls.dialStart = game.shape.dir ?? game.shape.phi ?? 0;
+      controls.tailStart = game.shape.tail ?? 0;
     }
     game.demo = demo;
     controls.enabled = !demo;
@@ -755,7 +757,17 @@
     return true;
   }
 
+  // No scrollbar on the side panel: if its contents don't fit, tighten its spacing (checked after every layout change).
+  function fitPanel() {
+    const p = $("panel");
+    if (!p) return;
+    p.classList.remove("tight");
+    if (p.scrollHeight > p.clientHeight + 1) p.classList.add("tight");
+  }
+  window.addEventListener("resize", () => requestAnimationFrame(fitPanel));
+
   function updateSetupUi() {
+    requestAnimationFrame(fitPanel);
     applySize(); // the cat's size follows the mode (Challenge and lessons: regular)
     const ch = game.mode === "challenge", fl = game.mode === "float";
     // Size picker: hidden where it doesn't apply (Challenge, lessons, Model 0).
@@ -1110,7 +1122,8 @@
       // I about the axis = x̂ᵀ I_C x̂ (the body's own inertia tensor, cat frame) + m (r_y² + r_z²) (parallel axis).
       const st = FC.physics.state(game.model, game.shape, game.sdot || {});
       let front = 0, back = 0, body = 0, legs = 0, frontY = 0, backY = 0, bodyY = 0, legsY = 0;
-      const I = { fb: [0, 0], bl: [0, 0] }, IY = { fb: [0, 0], bl: [0, 0] };
+      let rest = 0, tail = 0, restY = 0, tailY = 0; // a third pair: the tail vs everything else
+      const I = { fb: [0, 0], bl: [0, 0], bt: [0, 0] }, IY = { fb: [0, 0], bl: [0, 0], bt: [0, 0] };
       for (const b of st.bodies) {
         const Ix = (b.IC ? b.IC[0] : 0) + b.m * (b.r[1] * b.r[1] + b.r[2] * b.r[2]);
         const Iy = (b.IC ? b.IC[4] : 0) + b.m * (b.r[0] * b.r[0] + b.r[2] * b.r[2]); // about ŷ through the centre of mass
@@ -1119,16 +1132,20 @@
         if (leg) { legs += b.L[0]; legsY += b.L[1]; } else { body += b.L[0]; bodyY += b.L[1]; }
         I.fb[f ? 0 : 1] += Ix; I.bl[leg ? 1 : 0] += Ix;
         IY.fb[f ? 0 : 1] += Iy; IY.bl[leg ? 1 : 0] += Iy;
+        const tl = b.part === "tail";
+        if (tl) { tail += b.L[0]; tailY += b.L[1]; } else { rest += b.L[0]; restY += b.L[1]; }
+        I.bt[tl ? 1 : 0] += Ix; IY.bt[tl ? 1 : 0] += Iy;
       }
       // Each part's angular velocity, ω = L / I about the same axis (°/s): the average rate at which the part's
       // mass circles that axis. (A part is several bodies that don't all rotate together, so this is the
       // meaningful single number; it makes L = Iω hold exactly for every part.)
       const w = (L, Ii) => (Ii > 1e-12 ? L / Ii / deg : 0);
       const omega = { fb: [w(front, I.fb[0]), w(back, I.fb[1])], bl: [w(body, I.bl[0]), w(legs, I.bl[1])],
-        fbY: [w(frontY, IY.fb[0]), w(backY, IY.fb[1])], blY: [w(bodyY, IY.bl[0]), w(legsY, IY.bl[1])] };
+        fbY: [w(frontY, IY.fb[0]), w(backY, IY.fb[1])], blY: [w(bodyY, IY.bl[0]), w(legsY, IY.bl[1])],
+        bt: [w(rest, I.bt[0]), w(tail, I.bt[1])], btY: [w(restY, IY.bt[0]), w(tailY, IY.bt[1])] };
       // (…Y: the same parts about the side-to-side axis ŷ, for a lesson that asks for it)
       plots.push({ t: game.clock, speed, fb: [front, back], bl: [body, legs], total: st.L[0],
-        fbY: [frontY, backY], blY: [bodyY, legsY], totalY: st.L[1], I, omega });
+        fbY: [frontY, backY], blY: [bodyY, legsY], totalY: st.L[1], I, omega, bt: [rest, tail], btY: [restY, tailY] });
     }
     const show = want && plots.samples.length > 0;
     $("plots").hidden = !show;
@@ -1160,8 +1177,9 @@
     // the pair the plot is showing, each part's centre of mass in the world, and its arrow along ±x̂ (or ±ŷ when a
     // lesson measures the momentum about the side-to-side axis, like the inertia lesson's leg swing)
     const ax = plots.focus && plots.focus.Laxis === 1 ? 1 : 0, legW = plots.legName || "legs";
-    const pair = plots.pair || "fb", names = pair === "fb" ? ["L front", "L back"] : ["L body", `L ${legW}`];
-    const inPart = (b, i) => (pair === "fb" ? (b.r[0] >= 0) === (i === 0) : /leg/.test(b.part || "") === (i === 1));
+    const pair = plots.pair || "fb", names = pair === "fb" ? ["L front", "L back"] : pair === "bt" ? ["L body", "L tail"] : ["L body", `L ${legW}`];
+    const inPart = (b, i) => (pair === "fb" ? (b.r[0] >= 0) === (i === 0) : pair === "bt" ? (b.part === "tail") === (i === 1)
+      : /leg/.test(b.part || "") === (i === 1));
     const pL = plots.pairL || pair, S = plots.samples, maxL = Math.max(1e-6, ...S.map((p) => Math.max(Math.abs(p[pL][0]), Math.abs(p[pL][1]))));
     const x = col(0);
     const info = [0, 1].map((i) => {
@@ -1178,14 +1196,14 @@
       if (Math.abs(w) > 1) markHold.wSign[i] = w >= 0 ? 1 : -1;
       markHold.w[i] = Math.max(Math.abs(w), markHold.w[i] * fade);
       const cm = v.scale(c, 1 / Math.max(m, 1e-9));
-      return { m, I, cm, L, w, color: plots.C[i === 0 ? "front" : pair === "fb" ? "back" : "legs"] };
+      return { m, I, cm, L, w, color: plots.C[i === 0 ? "front" : pair === "fb" ? "back" : pair === "bt" ? "tail" : "legs"] };
     });
     // per-part angular velocity: a curved arrow around the plotted axis at each part (along the long axis it sits
     // a little beyond the part's middle, clear of the inertia ring), turning the way the part turns
     const spins = info.map((p, i) => {
       const along = ax === 0 ? v.add(game.pos, v.scale(x, p.cm[0] + 0.12 * (p.cm[0] >= 0 ? 1 : -1))) : v.add(game.pos, mv(R, p.cm));
       return { center: along, axis: v.scale(col(ax), markHold.wSign[i]), strength: markHold.w[i] / 60, color: p.color,
-        name: `ω ${(pair === "fb" ? ["front", "back"] : ["body", legW])[i]} ${Math.round(p.w)}°/s` };
+        name: `ω ${(pair === "fb" ? ["front", "back"] : pair === "bt" ? ["body", "tail"] : ["body", legW])[i]} ${Math.round(p.w)}°/s` };
     });
     // momentum arrows along ±x̂ at each part's centre of mass
     const parts = momentumArrows ? [] : info.map((p, i) => ({ pos: v.add(game.pos, mv(R, p.cm)), dir: v.scale(col(ax), markHold.sign[i]),

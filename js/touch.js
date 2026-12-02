@@ -40,6 +40,7 @@ FC.TouchPad = class {
           <button class="tp-btn" data-leg="front"><small>Front legs</small><b>spread</b></button>
           <button class="tp-btn" data-leg="back"><small>Back legs</small><b>spread</b></button>
           ${this.hasKnees ? `<button class="tp-btn" data-knees><small>Knees</small><b>bent</b></button>` : ""}
+          ${has("tail") ? `<button class="tp-btn" data-tail><small>Tail</small><b>hold: sweep</b></button>` : ""}
           <button class="tp-btn tp-neutral"><small>Straighten</small><b>all</b></button>
         </div>
       </div>`;
@@ -50,6 +51,13 @@ FC.TouchPad = class {
       const k = b.dataset.leg, t = this.controls.targets;
       t[k] = t[k] > 0.5 ? 0 : 1; // tuck <-> spread
     }));
+    // Tail: sweeps round while held (the same as holding its key, I)
+    const tb = this.el.querySelector("[data-tail]");
+    if (tb) {
+      const on = (e) => { e.preventDefault(); this.controls.held.add("i"); }, off = () => this.controls.held.delete("i");
+      tb.addEventListener("pointerdown", on);
+      for (const ev of ["pointerup", "pointercancel", "pointerleave"]) tb.addEventListener(ev, off);
+    }
     const kn = this.el.querySelector("[data-knees]");
     if (kn) kn.addEventListener("click", () => {
       if (!this.controls.enabled) return;
@@ -96,7 +104,7 @@ FC.TouchPad = class {
     root.removeProperty("--tp-h"); // the cats' thumb pad: its normal height
     requestAnimationFrame(() => FC.renderer && FC.renderer.resize());
     hide(".tp-pad", "bend"); hide(".tp-twist", "twist");
-    hide('[data-leg="front"]', "front"); hide('[data-leg="back"]', "back"); hide("[data-knees]", "knees");
+    hide('[data-leg="front"]', "front"); hide('[data-leg="back"]', "back"); hide("[data-knees]", "knees"); hide("[data-tail]", "tail");
   }
 
   // Set a combined spine value (bend or twist), split between the joints for a flexible spine.

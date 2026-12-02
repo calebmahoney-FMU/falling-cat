@@ -33,7 +33,7 @@ FC.models.push(
         headR: 0.055,
       },
     }),
-    // Challenge drops ×20: upside down this cat needs ~12.8 m to land perfectly (model B: ~0.6 m),
+    // Challenge drops ×20: upside down this cat needs ~12.8 m to land perfectly (model B: under 1 m),
     // so its hardest level (20 m) keeps a margin like model B's. Slow motion runs 2× faster so
     // the much longer falls don't drag.
     { challengeScale: 20, challengeSpeedScale: 2 }

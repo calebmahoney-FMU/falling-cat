@@ -7,6 +7,8 @@
 //   twist - relative twist of the halves about their own long axes
 //   front, back - leg extension of each half (0 tucked, 1 spread out)
 //   knees - (jointed legs only) how bent each leg's middle joint is
+//   tail  - where the tail points around the cone it sweeps behind the rump (0 = straight up and back,
+//           +90° = toward the cat's left); unbounded, so sweeping it round and round counts laps
 // Legs are point masses (one per leg, or two per jointed leg), so moving them
 // changes each half's inertia.
 //
@@ -74,6 +76,12 @@ FC.makeTwoCylinderModel = function (opts) {
 
   const cylinderI = (m, len) => diag((m * P.radius ** 2) / 2, (m * (3 * P.radius ** 2 + len ** 2)) / 12, (m * (3 * P.radius ** 2 + len ** 2)) / 12);
   const cylI = cylinderI(P.halfMass, P.halfLen);
+  // The tail: a thin rod of TAIL.m kg (about 1.5% of a 4 kg cat; its mass is taken from the back segment, so the
+  // cat's total mass is unchanged), hinged at the top of the rump and held at TAIL.cone from straight back. Sweeping
+  // it round turns that cone; the body counter-turns so the total angular momentum stays zero.
+  const TAIL = { m: P.tailMass ?? 0.06, len: 0.29, cone: 49 * deg, base: [-0.03, 0, 0.02] }; // base: past the rump's end, in its frame
+  const tailI = diag(0, (TAIL.m * TAIL.len ** 2) / 12, (TAIL.m * TAIL.len ** 2) / 12); // rod along its own x
+  const backSegI = flexible ? null : cylinderI(P.halfMass - TAIL.m, P.halfLen);
 
   // Body segments in the cat frame: rotation R, origin (the segment's spine
   // joint, where its own frame starts), fwd (+1 extends toward the head, -1 toward
@@ -86,7 +94,7 @@ FC.makeTwoCylinderModel = function (opts) {
       const beta = (s.bend ?? 0) / 2;
       return [
         { R: mul(rot(k, beta), rot(X, s.twist / 2)), origin: [0, 0, 0], fwd: 1, len: P.halfLen, m: P.halfMass, I: cylI, ext: s.front, head: true },
-        { R: mul(rot(k, -beta), rot(X, -s.twist / 2)), origin: [0, 0, 0], fwd: -1, len: P.halfLen, m: P.halfMass, I: cylI, ext: s.back, tail: true },
+        { R: mul(rot(k, -beta), rot(X, -s.twist / 2)), origin: [0, 0, 0], fwd: -1, len: P.halfLen, m: P.halfMass - TAIL.m, I: backSegI, ext: s.back, tail: true },
       ];
     }
     const w = P.waistLen / 2;
@@ -94,8 +102,8 @@ FC.makeTwoCylinderModel = function (opts) {
       { R: mul(rot(k, s.bendF), rot(X, s.twistF)), origin: [w, 0, 0], fwd: 1, len: P.chestLen, m: P.chestMass,
         I: cylinderI(P.chestMass, P.chestLen), ext: s.front, head: true },
       { R: FC.m3.I(), origin: [-w, 0, 0], fwd: 1, len: P.waistLen, m: P.waistMass, I: cylinderI(P.waistMass, P.waistLen), ext: null },
-      { R: mul(rot(k, -s.bendB), rot(X, -s.twistB)), origin: [-w, 0, 0], fwd: -1, len: P.hipLen, m: P.hipMass,
-        I: cylinderI(P.hipMass, P.hipLen), ext: s.back, tail: true },
+      { R: mul(rot(k, -s.bendB), rot(X, -s.twistB)), origin: [-w, 0, 0], fwd: -1, len: P.hipLen, m: P.hipMass - TAIL.m,
+        I: cylinderI(P.hipMass - TAIL.m, P.hipLen), ext: s.back, tail: true },
     ];
   }
 
@@ -177,6 +185,13 @@ FC.makeTwoCylinderModel = function (opts) {
         out.push({ m: mb, I: diag(Ib, Ib, Ib), R: h.R, p: v.add(h.center, mv(h.R, [0, 0, -P.bellyDepth * (h.tail ? 1.2 : 0.8)])), part: seg });
       }
       for (const leg of h.legs) for (const q of leg.masses) out.push({ m: q.m, I: null, R: null, p: q.p, part: legs });
+      if (h.tail) {
+        // in the rump's frame: tilt the backward axis up by the cone angle, then turn it round the long axis by s.tail
+        const Rt = mul(rot(X, -(s.tail || 0)), rot([0, 1, 0], TAIL.cone));
+        const base = [-h.len + TAIL.base[0], TAIL.base[1], TAIL.base[2]];
+        const mid = v.add(base, v.scale(mv(Rt, [-1, 0, 0]), TAIL.len / 2));
+        out.push({ m: TAIL.m, I: tailI, R: mul(h.R, Rt), p: v.add(h.origin, mv(h.R, mid)), part: "tail" });
+      }
     });
     return out;
   }
@@ -444,6 +459,9 @@ FC.makeTwoCylinderModel = function (opts) {
   if (jointed)
     controls.push({ key: "knees", label: "Knee bend", type: "slider", min: 0, max: 1, def: 0.3,
       rate: 6, unit: "knee", keys: ["k", "j"], hint: "J bend / K straighten" });
+  // Tail sweep: a compact dial with no end stops (a real cat can lash its tail ~2 laps a second).
+  controls.push({ key: "tail", label: "Tail sweep", type: "dial", mini: true, def: 0,
+    rate: 720 * deg, unit: "deg", keys: ["u", "i"], hint: "U / I (hold to sweep)" });
   if (!bendable) controls.splice(0, 2); // no bend or bend direction
   if (flexible) {
     // Two spine joints instead of one: the front (chest) joint bends and twists
@@ -468,7 +486,7 @@ FC.makeTwoCylinderModel = function (opts) {
 
   const model = {
     id: opts.id, name: opts.name, description: opts.description, available: true,
-    params: P, jointed, bendable, flexible, controls,
+    params: P, jointed, bendable, flexible, controls, tail: TAIL,
     // Looks only: fur, belly/paws/muzzle, eyes, and optional tabby stripes (CSS hex colors).
     coat: { fur: "#e0883a", belly: "#f6f0e6", eyes: "#222222", stripes: null, ...(opts.coat || {}) },
     // Shape values that never change for this model (kept so shared code can read them).

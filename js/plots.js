@@ -69,7 +69,7 @@ FC.Plots = class {
   }
 
   // Colours shared with the markers drawn on the body (js/render.js setMarkers).
-  get C() { return { speed: "#79e3ff", front: "#f29a3a", back: "#5fb3f0", legs: "#7ee787", total: "#ffffff" }; }
+  get C() { return { speed: "#79e3ff", front: "#f29a3a", back: "#5fb3f0", legs: "#7ee787", tail: "#d58cff", total: "#ffffff" }; }
 
   // A chart's legend (rebuilt only when it changes): the two parts, and the total if asked for.
   legend(k, names, cols, total) {
@@ -98,9 +98,12 @@ FC.Plots = class {
     // A lesson can fix it (focus.pair) and measure the momentum about another body axis (focus.Laxis: 1 = ŷ, side to side).
     const size = (k) => S.reduce((a, p) => a + Math.abs(p[k][0]) + Math.abs(p[k][1]), 0);
     const F = this.focus || {};
-    const k = (this.pair = F.pair || (size("bl") > 1.5 * size("fb") ? "bl" : "fb")); // remembered for the markers on the body
+    // (the tail pair, when the samples have it and the tail is what's moving)
+    const bt = S[0].bt ? size("bt") : 0, auto = size("bl") > 1.5 * size("fb") ? "bl" : "fb";
+    const k = (this.pair = F.pair || (bt > 1.5 * size(auto) ? "bt" : auto)); // remembered for the markers on the body
     const kL = (this.pairL = F.Laxis === 1 ? k + "Y" : k), totalKey = F.Laxis === 1 ? "totalY" : "total";
-    const names = k === "fb" ? ["front", "back"] : ["body", this.legName || "legs"], cols = k === "fb" ? [C.front, C.back] : [C.front, C.legs];
+    const names = k === "fb" ? ["front", "back"] : k === "bt" ? ["body", "tail"] : ["body", this.legName || "legs"];
+    const cols = k === "fb" ? [C.front, C.back] : k === "bt" ? [C.front, C.tail] : [C.front, C.legs];
     const unitL = this.legends.L.el.parentElement.querySelector(".pl-unit");
     const uText = F.Laxis === 1 ? "about ŷ, the leg's hinge axis" : "";
     if (unitL.textContent !== uText) unitL.textContent = uText;
