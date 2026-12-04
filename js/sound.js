@@ -165,6 +165,12 @@
       purr.depth.gain.setTargetAtTime(purr.real ? 0 : 0.4 * level, t, 0.4);
     },
   };
+  // Hidden (another tab, minimised), the game stops drawing frames and so stops setting the purr and wind levels:
+  // pause all sound then, or a purr started on screen would go on and on in the background.
+  document.addEventListener("visibilitychange", () => {
+    if (!ctx) return;
+    if (document.hidden) ctx.suspend(); else ctx.resume();
+  });
   // the buttons, and M to mute
   addEventListener("DOMContentLoaded", () => {
     FC.sound.setOn(on);

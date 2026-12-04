@@ -448,7 +448,13 @@ FC.Renderer = class {
         const open = Math.max(a.yawn, 0.3 * g * Math.max(0, lick));
         f.mouth.visible = open > 0.03; f.mouth.scale.z = 0.05 + 1.5 * open;
         f.tongue.visible = (g > 0.5 && lick > 0) || a.yawn > 0.4;
-        f.tongue.position.x = 0.07 + 0.007 * g * Math.max(0, lick);
+        f.tongue.position.x = 0.07 + 0.007 * g * Math.max(0, lick) - 0.004 * a.yawn; // (yawning, back behind the lower fangs)
+        f.tongue.position.z = -0.035 - 0.004 * a.yawn; // lying on the lower jaw as it drops open
+        const jaw = 0.009 * (0.05 + 1.5 * open) * 0.89; // the open mouth's height at the fangs (it is an oval)
+        for (const t of f.teeth || []) {
+          t.visible = a.yawn > 0.3;
+          t.position.set(0.0705, 0.0045 * t.userData.side, -0.031 + t.userData.up * (jaw - 0.0034));
+        }
       }
       // ears: a quick flick (a twitch), folded back and flat when frightened, drooping a little when asleep
       f.ears.forEach((e, i) => {
@@ -1082,7 +1088,15 @@ FC.Renderer = class {
     mouth.position.set(0.068, 0, -0.031); mouth.scale.set(0.45, 1.1, 0.05); mouth.visible = false; head.add(mouth);
     const tongue = new THREE.Mesh(new THREE.SphereGeometry(0.0065, 12, 8), pink);
     tongue.position.set(0.07, 0, -0.035); tongue.scale.set(1.1, 0.9, 0.35); tongue.visible = false; head.add(tongue);
-    Object.assign(face, { mouth, tongue });
+    // Four fangs (two up, two down) at the corners of the open mouth, shown when it yawns.
+    const toothMat = std({ color: 0xf4efe2, roughness: 0.35 }), toothGeom = new THREE.ConeGeometry(0.0015, 0.005, 8);
+    const teeth = [1, -1].flatMap((up) => [1, -1].map((side) => {
+      const t = new THREE.Mesh(toothGeom, toothMat);
+      t.rotation.x = up > 0 ? -Math.PI / 2 : Math.PI / 2; // upper ones point down, lower ones up
+      t.userData = { up, side }; t.visible = false; head.add(t);
+      return t;
+    }));
+    Object.assign(face, { mouth, tongue, teeth });
     front.add(head);
 
     // Tail on the back segment (visual only, massless in every model): thick at the base, tapering to the tip.
