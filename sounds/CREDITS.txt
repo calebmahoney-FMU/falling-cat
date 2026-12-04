@@ -1,4 +1,4 @@
-CatGrav's cat sounds are real recordings, all CC0 (public domain): free to use, change and share; no credit is
+CatGrav's cat and garden sounds are real recordings, all CC0 (public domain): free to use, change and share; no credit is
 required, but here is where they came from.
 
 meow.mp3            "Meow cat #8" by Joseph Sardin, BigSoundBank
@@ -6,3 +6,11 @@ meow.mp3            "Meow cat #8" by Joseph Sardin, BigSoundBank
 mewpurr.wav         "cat_mewpurr.wav" from "Cat Purr & Meow" by Kerzoven, OpenGameArt (trimmed, levelled, 22 kHz)
 purr.wav            "cat_purrsleepy_loop.wav" from the same set (levelled, 22 kHz)
                     https://opengameart.org/content/cat-purr-meow
+garden.mp3          "City garden atmosphere" by Joseph Sardin, BigSoundBank (a town's hum, cars passing)
+                    https://bigsoundbank.com/city-garden-atmosphere-s2457.html
+robin1.mp3          "Robin #1" by Joseph Sardin, BigSoundBank
+                    https://bigsoundbank.com/robin-1-s1667.html
+robin4.mp3          "Robin #4" by Joseph Sardin, BigSoundBank
+                    https://bigsoundbank.com/robin-4-s1670.html
+robin7.mp3          "Robin #7" by Joseph Sardin, BigSoundBank
+                    https://bigsoundbank.com/robin-7-s1673.html

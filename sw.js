@@ -3,14 +3,15 @@
 // (the results page's 17 MB survival data, etc.) is saved the first time it loads.
 // Pages are served from the saved copy at once and refreshed in the background,
 // so a new deploy shows up on the next launch. Bump VERSION to force a full refresh.
-const VERSION = "falling-cat-20261204-020407";
+const VERSION = "falling-cat-20261204-023442";
 const THREE = "https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js";
 const CORE = [
   "./", "./index.html", "./physics.html", "./results.html", "./model0.html", "./js/model0.js", "./lessons.html", "./js/lessons.js", "./manifest.webmanifest",
   "./css/style.css",
   "./js/math3.js", "./js/physics.js", "./js/sim.js", "./js/pilots.js", "./js/narrator.js",
-  "./js/render.js", "./js/ui.js", "./js/touch.js", "./js/game.js", "./js/models/model0game.js", "./js/plots.js", "./js/tips.js", "./js/paw.js", "./js/sound.js",
+  "./js/render.js", "./js/scenery.js", "./js/ui.js", "./js/touch.js", "./js/game.js", "./js/models/model0game.js", "./js/plots.js", "./js/tips.js", "./js/paw.js", "./js/sound.js",
   "./sounds/meow.mp3", "./sounds/mewpurr.wav", "./sounds/purr.wav",
+  "./sounds/garden.mp3", "./sounds/robin1.mp3", "./sounds/robin4.mp3", "./sounds/robin7.mp3",
   "./js/models/twoCylinder.js", "./js/models/modelA.js", "./js/models/modelB.js",
   "./js/models/modelC.js", "./js/models/modelD.js",
   "./lab/results/data.js",

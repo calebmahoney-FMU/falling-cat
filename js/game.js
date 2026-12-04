@@ -1231,6 +1231,8 @@
     renderer.setWind(!menu.open && game.phase === "falling" ? game.vy : 0); // wind streaks grow with falling speed
     if (FC.sound) {
       FC.sound.wind(!menu.open && !game.paused && game.phase === "falling" ? game.vy * Math.min(1, simSpeed() * 2 + 0.3) : 0); // and the wind's roar
+      // the garden's sounds: none inside the zero-g cabin, fainter the higher up the cat is
+      FC.sound.ambience(renderer.cabin && renderer.cabin.visible ? 0 : 1 / (1 + Math.max(0, renderer.orbit.target.y) / 25));
       // asleep it purrs as it drifts off, then fades out: full for 30 s, gone 20 s later (deeply asleep)
       const asleepFor = (now - lastActive) / 1000 - (game.idle.sleep - 0.6);
       const sleepPurr = Math.min(1, Math.max(0, 1 - (asleepFor - 30) / 20));

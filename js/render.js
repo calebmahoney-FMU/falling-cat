@@ -234,13 +234,16 @@ FC.Renderer = class {
     this.scene.add(pole);
     this.pole = pole;
 
-    // The high-rise behind the drop zone: four floors per texture tile (3 m each), windows with frames,
-    // sky reflections, some blinds and a few lit rooms; ledges between floors.
-    const facade = this.canvas(512, 512, (g, w, h) => {
+    // The high-rise behind the drop zone: sixteen floors per texture tile (3 m each, so a 48 m tile before the
+    // pattern repeats), windows with frames, sky reflections, blinds, curtains, houseplants on the sills, and a few
+    // lit rooms, some with someone in them; ledges between floors.
+    const FLOORS = 16;
+    const facade = this.canvas(512, 128 * FLOORS, (g, w, h) => {
       const r = this.rng(11);
       g.fillStyle = "#d2cbbf"; g.fillRect(0, 0, w, h);
-      for (let i = 0; i < 2500; i++) { g.fillStyle = r() < 0.5 ? "rgba(0,0,0,0.035)" : "rgba(255,255,255,0.05)"; g.fillRect(r() * w, r() * h, 2, 2); }
-      for (let f = 0; f < 4; f++) {
+      for (let i = 0; i < 2500 * FLOORS / 4; i++) { g.fillStyle = r() < 0.5 ? "rgba(0,0,0,0.035)" : "rgba(255,255,255,0.05)"; g.fillRect(r() * w, r() * h, 2, 2); }
+      const drapes = ["#e7dcc4", "#9fb08f", "#b4654a", "#3f4f6b", "#d9c27a", "#c9a3a8"];
+      for (let f = 0; f < FLOORS; f++) {
         const y0 = f * 128;
         g.fillStyle = "#b8b0a3"; g.fillRect(0, y0 + 118, w, 10); // ledge
         g.fillStyle = "rgba(0,0,0,0.12)"; g.fillRect(0, y0 + 128 - 1, w, 3);
@@ -248,29 +251,42 @@ FC.Renderer = class {
           const x = 22 + k * 124, y = y0 + 26, ww = 80, wh = 74;
           g.fillStyle = "#eeeae2"; g.fillRect(x - 5, y - 5, ww + 10, wh + 10); // frame
           const grad = g.createLinearGradient(0, y, 0, y + wh);
-          const lit = r() < 0.08;
+          const lit = r() < 0.11;
           grad.addColorStop(0, lit ? "#f1d9a6" : "#9db7cf"); grad.addColorStop(1, lit ? "#d9b878" : "#5f7f9e");
           g.fillStyle = grad; g.fillRect(x, y, ww, wh);
+          if (lit && r() < 0.45) { // someone at home: head and shoulders against the lamplight
+            const px = x + ww * (0.25 + 0.5 * r()), py = y + wh * (0.42 + 0.12 * r());
+            g.fillStyle = "rgba(70,52,40,0.72)";
+            g.beginPath(); g.arc(px, py, 8, 0, 7); g.fill();
+            g.beginPath(); g.ellipse(px, py + 26, 17, 16, 0, Math.PI, 0); g.lineTo(px + 17, y + wh); g.lineTo(px - 17, y + wh); g.fill();
+          }
           if (!lit) { g.fillStyle = "rgba(255,255,255,0.18)"; g.beginPath(); g.moveTo(x + 10, y + wh); g.lineTo(x + 34, y); g.lineTo(x + 48, y); g.lineTo(x + 24, y + wh); g.fill(); }
-          if (r() < 0.35) { const bh = wh * (0.2 + 0.5 * r()); g.fillStyle = "#e9e3d6"; g.fillRect(x, y, ww, bh); g.fillStyle = "rgba(0,0,0,0.08)"; for (let s = y + 4; s < y + bh; s += 5) g.fillRect(x, s, ww, 1); }
+          const dress = r();
+          if (dress < 0.3) { const bh = wh * (0.2 + 0.5 * r()); g.fillStyle = "#e9e3d6"; g.fillRect(x, y, ww, bh); g.fillStyle = "rgba(0,0,0,0.08)"; for (let s = y + 4; s < y + bh; s += 5) g.fillRect(x, s, ww, 1); }
+          else if (dress < 0.55) { // curtains drawn to the sides, with folds
+            g.fillStyle = drapes[Math.floor(r() * drapes.length)];
+            const cw = 10 + r() * 8;
+            g.fillRect(x, y, cw, wh); g.fillRect(x + ww - cw, y, cw, wh);
+            g.fillStyle = "rgba(0,0,0,0.12)"; for (let s = 3; s < cw; s += 4) { g.fillRect(x + s, y, 1, wh); g.fillRect(x + ww - s, y, 1, wh); }
+          }
+          if (r() < 0.14) { // a houseplant on the sill
+            const px = x + 12 + r() * (ww - 24);
+            g.fillStyle = "#a4583a"; g.fillRect(px - 6, y + wh - 11, 12, 11);
+            g.fillStyle = r() < 0.5 ? "#4f7d3a" : "#6a9446";
+            for (let k2 = 0; k2 < 6; k2++) { g.beginPath(); g.arc(px + (r() - 0.5) * 16, y + wh - 14 - r() * 12, 4 + r() * 3, 0, 7); g.fill(); }
+          }
           g.fillStyle = "#eeeae2"; g.fillRect(x + ww / 2 - 2, y, 4, wh); // mullion
         }
       }
     });
     facade.wrapS = facade.wrapT = THREE.RepeatWrapping;
-    facade.repeat.set(1, 7.5);
+    facade.repeat.set(1, 90 / (3 * FLOORS));
     const building = new THREE.Mesh(new THREE.BoxGeometry(8, 90, 6), new THREE.MeshStandardMaterial({ map: facade, roughness: 0.88 }));
     building.position.set(-1.5, 45, -5.2);
     building.receiveShadow = true;
     this.scene.add(building);
-    // A skyline further off, fading into the haze.
-    const far = [[14, -32, 10, 64, 10, 0xc6ccd4], [-20, -40, 12, 44, 12, 0xd6cfc4], [28, -12, 9, 36, 9, 0xcfd4cc], [-28, 6, 10, 30, 10, 0xd9d2c6], [4, -55, 14, 80, 12, 0xbfc7d2]];
-    for (const [x, z, sx, sy, sz, tint] of far) {
-      const t = facade.clone(); t.needsUpdate = true; t.repeat.set(1, sy / 12);
-      const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), new THREE.MeshStandardMaterial({ map: t, color: tint, roughness: 0.9 }));
-      m.position.set(x, sy / 2, z);
-      this.scene.add(m);
-    }
+    // Everything else round about: garden, street, neighbours, hills, clouds, birds (js/scenery.js).
+    if (this.buildScenery) this.buildScenery();
   }
 
   // Height labels: white text with a dark outline, readable against sky or wall.
@@ -593,6 +609,7 @@ FC.Renderer = class {
     this.cabin.visible = visible;
     if (this.pole) this.pole.visible = !visible; // the outdoor height pole would stand inside the cabin
     if (this.pad) this.pad.visible = !visible;
+    if (this.scenery) this.scenery.near.visible = !visible; // grass tufts would poke up through the cabin floor
     this.cabin.position.set(0, centerY, 0);
   }
 
@@ -1436,6 +1453,7 @@ FC.Renderer = class {
     this.sun.position.set(target.x + 2, target.y + 6, target.z + 3);
     this.sun.target.position.copy(target);
     this.updateEffects(dt);
+    if (this.updateScenery) this.updateScenery(dt);
     this.renderer.render(this.scene, this.camera);
   }
 

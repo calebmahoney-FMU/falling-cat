@@ -1,6 +1,7 @@
-// Sound effects, all made on the spot with the Web Audio API (no sound files): wind that grows with falling
-// speed, a landing thump that grows with the impact, a chime for a perfect landing, a cartoon "boing" for a
-// splat, a purr while the menu cat sleeps (and after a perfect landing), and a little "mrrp?" when it wakes.
+// Sound, with the Web Audio API: wind that grows with falling speed, a landing thump that grows with the impact,
+// a chime for a perfect landing, a cartoon "boing" for a splat (all made on the spot); and real recordings (see
+// sounds/CREDITS.txt): a startled meow on the drop, a purr (petted, a perfect landing, asleep), a "mrrp?" on
+// waking, and the garden round about: a town's hum with cars passing now and then, and robins singing.
 // Browsers only allow sound after the first click or key press, so nothing starts before that.
 // Mute: any button with class "mute-btn" toggles it; the choice is kept (localStorage "fallingcat.sound").
 (function () {
@@ -51,6 +52,16 @@
       }).catch(() => null);
     load("meow.mp3").then((x) => x && (rec.cry = [{ ...x, at: 0.11 }])); // (at: skips the quiet before the meow)
     load("mewpurr.wav").then((x) => (rec.mrrp = x));
+    // the garden: a town's hum (crossfaded into itself so the loop has no seam), evened out by a gentle compressor
+    // so the cars passing don't stand out; robins singing from here and there
+    amb = { g: ctx.createGain(), birds: ctx.createGain(), level: 0, songs: [], next: 0, bout: 0, pan: 0 };
+    amb.g.gain.value = 0; amb.birds.gain.value = 0;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -34; comp.knee.value = 8; comp.ratio.value = 6; comp.attack.value = 0.3; comp.release.value = 1.5;
+    const trim = ctx.createGain(); trim.gain.value = 0.12; // (the compressor adds about x5 make-up gain of its own)
+    amb.g.connect(comp).connect(trim).connect(master); amb.birds.connect(master);
+    load("garden.mp3").then((x) => x && loopXfade(x, amb.g));
+    for (const f of ["robin1.mp3", "robin4.mp3", "robin7.mp3"]) load(f).then((x) => x && amb.songs.push(x));
     load("purr.wav").then((x) => {
       if (!x) return;
       const src = ctx.createBufferSource(); src.buffer = x.buffer; src.loop = true;
@@ -61,6 +72,21 @@
     });
   }
   const rec = { cry: [], mrrp: null };
+  let amb = null;
+  // A long recording looped with no audible seam: each pass fades in over the end of the one before.
+  function loopXfade(r, dest, fade = 2.5) {
+    const len = r.buffer.duration - 0.2; // (skipping the encoder's padding at both ends)
+    const pass = (t) => {
+      const s = ctx.createBufferSource(), g = ctx.createGain();
+      s.buffer = r.buffer; s.connect(g).connect(dest);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(r.gain, t + fade);
+      g.gain.setValueAtTime(r.gain, t + len - fade); g.gain.linearRampToValueAtTime(0, t + len);
+      s.start(t, 0.1, len); s.onended = () => g.disconnect();
+      const nextAt = t + len - fade; // the next pass starts as this one starts to fade
+      setTimeout(() => pass(Math.max(nextAt, ctx.currentTime + 0.02)), Math.max(0, (nextAt - ctx.currentTime - 1) * 1000));
+    };
+    pass(ctx.currentTime + 0.05);
+  }
   function play(r, vol) {
     const s = ctx.createBufferSource(), g = ctx.createGain();
     s.buffer = r.buffer; g.gain.value = r.gain * vol;
@@ -155,6 +181,27 @@
       if (!ready()) return;
       if (rec.cry.length) return play(rec.cry[Math.floor(Math.random() * rec.cry.length)], 0.45);
       voice(ctx, master, { pitch: [[0, 650], [0.1, 900], [0.35, 820], [0.65, 480]], f1: [450, 800], f2: [2300, 1200], dur: 0.7, vol: 0.085, vib: 25 });
+    },
+    // every frame: how much of the garden to hear, 0..1 (0 indoors; quieter high up)
+    ambience(level) {
+      if (!amb) return;
+      const t = ctx.currentTime;
+      if (Math.abs(level - amb.level) > 0.01) {
+        amb.level = level;
+        amb.g.gain.setTargetAtTime(level, t, 0.6);
+        amb.birds.gain.setTargetAtTime(level, t, 0.6);
+      }
+      // robins: a bout of two to four songs from one spot, a few seconds apart, then a pause, then another bird
+      if (!ready() || level < 0.3 || !amb.songs.length || t < amb.next) return;
+      if (amb.bout <= 0) { amb.bout = 2 + Math.floor(Math.random() * 3); amb.pan = Math.random() * 1.6 - 0.8; }
+      const r = amb.songs[Math.floor(Math.random() * amb.songs.length)];
+      const s = ctx.createBufferSource(), g = ctx.createGain(), p = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+      s.buffer = r.buffer; s.playbackRate.value = 0.96 + Math.random() * 0.1;
+      g.gain.value = r.gain * (0.09 + Math.random() * 0.06);
+      if (p) { p.pan.value = amb.pan; s.connect(g).connect(p).connect(amb.birds); } else s.connect(g).connect(amb.birds);
+      s.start(t);
+      amb.bout--;
+      amb.next = t + r.buffer.duration + (amb.bout > 0 ? 1.5 + Math.random() * 2 : 6 + Math.random() * 10);
     },
     // purr level 0..1 (eased)
     purr(level) {
