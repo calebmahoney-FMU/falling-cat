@@ -70,6 +70,21 @@
     get(k, d) { try { const x = localStorage.getItem("fallingcat." + k); return x === null ? d : JSON.parse(x); } catch { return d; } },
     set(k, x) { try { localStorage.setItem("fallingcat." + k, JSON.stringify(x)); } catch {} },
   };
+  // Coats (menu swatches): looks only. "own" is each model's own coat; the others go on whichever cat is chosen.
+  const COATS = [
+    ["own", "Its own coat", null],
+    ["ginger", "Ginger", { fur: "#e0883a", belly: "#f6f0e6", eyes: "#d9a21b" }],
+    ["orange-tabby", "Orange tabby", { fur: "#e59a4f", belly: "#f7efe2", eyes: "#c9a227", stripes: "#b05a1e" }],
+    ["grey-tabby", "Grey tabby", { fur: "#8f959c", belly: "#ececea", eyes: "#3f7a45", stripes: "#4a4f56" }],
+    ["tuxedo", "Tuxedo", { fur: "#26272b", belly: "#f2f2f0", eyes: "#c9d23a" }],
+    ["black", "Black", { fur: "#1d1d21", belly: "#25252a", eyes: "#e2b22a" }],
+    ["blue", "Blue-grey", { fur: "#7b8592", belly: "#8d97a3", eyes: "#6db35a" }],
+    ["white", "White", { fur: "#f2efe9", belly: "#faf8f3", eyes: "#4b8fd9" }],
+    ["siamese", "Siamese", { fur: "#eadfca", belly: "#f7f1e6", eyes: "#3b82d6", points: "#4a3426" }],
+  ];
+  let coatId = store.get("coat", "own");
+  if (!COATS.some(([id]) => id === coatId)) coatId = "own";
+  renderer.coat = COATS.find(([id]) => id === coatId)[2];
 
   // One-time move of saved choices and best scores from the old model letters
   // (A, C, D) to the current ones (A, B, C): C -> B first, then D -> C.
@@ -350,6 +365,7 @@
       impact: 1 + a / G };
     game.phase = "absorbing";
     renderer.landingPuff(game.pos[0], game.pos[2], game.absorb.impact); // dust puff, bigger for a harder hit
+    if (FC.sound) FC.sound.thump(game.absorb.impact); // and a thump, louder for a harder hit
   }
 
   function absorbStep(simDt) {
@@ -486,6 +502,7 @@
     const success = worst < 45;
     // the cat's own reaction: sparkles and a proud tail for a perfect landing, dizzy stars for a splat
     renderer.react(worst < 20 ? "perfect" : worst >= 100 ? "splat" : null);
+    if (FC.sound) { if (worst < 20) { FC.sound.chime(); purrUntil = performance.now() + 2500; } else if (worst >= 100) FC.sound.bonk(); }
 
     const realT = game.t / simSpeed();
     let text = `Front feet ${aF.toFixed(0)}° from down · back feet ${aB.toFixed(0)}°\n`;
@@ -950,11 +967,14 @@
   const MENU_TARGET_Y = -0.05;
   const MODEL_SHORT = { A: "Tuck-and-turn", B: "Two-cylinder", C: "Jointed legs", D: "Flexible spine" };
   const MODEL_TAGS = { A: "Simplest", B: "Base model", C: "More detailed", D: "Most detailed" };
-  const menu = { open: false, model: store.get("menuModel", "B"), mode: store.get("menuMode", "challenge"), angle: 0.6, nap: 0 };
-  // The bored cat: left alone on the menu for NAP_AFTER seconds (no mouse, touch or key), it lies down and naps;
-  // any movement wakes it. (game.napAfter can be changed from the console to try it.)
-  game.napAfter = 30;
-  let lastActive = performance.now();
+  const menu = { open: false, model: store.get("menuModel", "B"), mode: store.get("menuMode", "challenge"), angle: 0.6, nap: 0,
+    state: "turn", turned: 0, x: 0, z: 0, step: 0, amp: 0 };
+  // The bored cat: left alone on the menu (no mouse, touch or key), after game.idle.walk seconds it gets up and walks
+  // once round in a circle, then curls up and is asleep by game.idle.sleep seconds; any movement wakes it.
+  // (Looks only, for every model: A's spine only twists, so A lies down straight with its legs tucked in.)
+  game.idle = { walk: 8.5, sleep: 15 };
+  const WALK = { r: 0.16, v: 0.22, stride: 0.05 }; // circle radius (m), walking speed (m/s), paw stride amplitude (m)
+  let lastActive = performance.now(), purrUntil = 0;
   for (const ev of ["pointermove", "pointerdown", "keydown", "wheel", "touchstart"])
     addEventListener(ev, () => (lastActive = performance.now()), { capture: true, passive: true });
 
@@ -972,6 +992,20 @@
     $("menu-model-info").innerHTML = `<div><b>${m.name}</b> · ${MODEL_TAGS[m.id] || ""}. ${firstSentence}</div>
       <div style="margin-top:6px">${modeText}</div>`;
     $("menu-caption").textContent = "Drag to look around the cat";
+    // coats: a swatch is the fur over the belly (a tabby's stripes, a Siamese's dark points); "own" shows this model's coat
+    const swatch = (c) => {
+      const k = c || game.model.coat || COATS[1][2];
+      const top = k.stripes ? `repeating-linear-gradient(100deg, ${k.fur} 0 4px, ${k.stripes} 4px 7px)`
+        : k.points ? `radial-gradient(circle at 50% 0, ${k.points} 30%, ${k.fur} 32%)` : k.fur;
+      return `background:linear-gradient(to bottom, transparent 64%, ${k.belly} 64%), ${top}`;
+    };
+    const cur = COATS.find(([id]) => id === coatId);
+    $("coat-btn").style.cssText = swatch(cur[2]);
+    $("coat-btn").title = `Coat: ${cur[1]} (click to change)`;
+    $("coat-btn").setAttribute("aria-label", `Coat: ${cur[1]}`);
+    $("menu-coats").innerHTML = COATS.map(([id, name, c]) =>
+      `<button class="coat-opt${id === coatId ? " on" : ""}" data-coat="${id}" role="radio" aria-checked="${id === coatId}"
+        ${c ? "" : `title="${MODEL_SHORT[game.model.id] || "This cat"}'s own coat"`}><span class="coat-sw" style="${swatch(c)}"></span>${name}</button>`).join("");
   }
 
   $("menu-models").addEventListener("click", (e) => {
@@ -980,6 +1014,24 @@
     menu.model = card.dataset.model;
     $("model-select").value = menu.model;
     setModel(menu.model); // the preview behind the menu switches to this cat
+    buildMenu();
+  });
+  // the coat pop-up: opens from the swatch, stays open while you try coats on the cat behind it;
+  // closes on the swatch again, a click anywhere else, or Esc
+  const coatPop = (open) => { $("menu-coats").hidden = !open; $("coat-btn").setAttribute("aria-expanded", String(open)); };
+  $("coat-btn").addEventListener("click", () => coatPop($("menu-coats").hidden));
+  addEventListener("pointerdown", (e) => { if (!e.target.closest(".coat-pick")) coatPop(false); }, true);
+  addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !$("menu-coats").hidden) { e.stopImmediatePropagation(); coatPop(false); $("coat-btn").focus(); }
+  }, true);
+  $("menu-coats").addEventListener("click", (e) => {
+    const sw = e.target.closest(".coat-opt");
+    if (!sw) return;
+    coatId = sw.dataset.coat;
+    store.set("coat", coatId);
+    renderer.coat = COATS.find(([id]) => id === coatId)[2];
+    renderer.setModel(game.model); // rebuild the cat (and its size twin) in the new coat
+    if (game.twin) renderer.setTwin(game.twin.model);
     buildMenu();
   });
   $("menu-modes").addEventListener("click", (e) => {
@@ -1031,6 +1083,9 @@
 
   function closeMenu() {
     menu.open = false;
+    coatPop(false);
+    Object.assign(menu, { state: "turn", x: 0, z: 0, amp: 0, nap: 0 }); // (a cat mid-walk or asleep stands up at the start)
+    renderer.setWalk(0, 0);
     if (!(history.state && history.state.fcGame)) history.pushState({ fcGame: true }, "");
     keepAwake(true);
     if (menu.model !== "0") { store.set("menuModel", menu.model); store.set("menuMode", menu.mode); } // not the lessons-only Model 0
@@ -1049,15 +1104,44 @@
 
   // Behind the menu: the chosen cat stands on the ground, legs out, slowly turning.
   function menuPreview(realDt) {
-    const napping = performance.now() - lastActive > game.napAfter * 1000;
-    menu.nap += ((napping ? 1 : 0) - menu.nap) * (1 - Math.exp(-realDt / (napping ? 0.9 : 0.35))); // lies down slowly, jumps up quickly
-    menu.angle += realDt * 0.35 * (1 - menu.nap); // stops turning while it naps
-    const s = neutralShape();
+    const idle = (performance.now() - lastActive) / 1000, LAP = 2 * Math.PI;
+    if (menu.state === "turn" && idle > game.idle.walk) { menu.state = "walk"; menu.turned = 0; }
+    if (menu.state === "curl" && idle < 0.5) { // woken up
+      menu.state = "turn";
+      if (menu.nap > 0.7 && FC.sound) FC.sound.mrrp();
+    }
+    let ampTo = 0;
+    if (menu.state === "walk") {
+      // Once round a circle at walking speed, heading along it (slowing for the last bit); then, if still left
+      // alone, it curls up (if not, it just goes back to turning on the spot). Speed and turn rate scale together,
+      // so the path is always the same circle and closes back where it started.
+      ampTo = Math.min(1, 0.2 + (LAP - menu.turned) / 0.8);
+      const v = WALK.v * menu.amp, dTurn = Math.min((v / WALK.r) * realDt, LAP - menu.turned);
+      menu.angle += dTurn / 2;
+      const R = FC.m3.mul(FC.m3.rot([0, 1, 0], menu.angle), FC.sim.UPRIGHT); // forward = the cat's +x
+      menu.x += R[0] * WALK.r * dTurn; menu.z += R[6] * WALK.r * dTurn;
+      menu.angle += dTurn / 2;
+      menu.turned += dTurn;
+      menu.step += (v * realDt) / (2 * Math.PI * WALK.stride); // paws keep pace with the ground
+      if (menu.turned >= LAP - 1e-6) { menu.state = idle > game.idle.walk ? "curl" : "turn"; menu.x = menu.z = 0; }
+    }
+    menu.amp += (ampTo - menu.amp) * (1 - Math.exp(-realDt / 0.25));
+    if (menu.state === "walk" && menu.amp < 0.05) menu.amp = 0.05; // (gets it moving)
+    renderer.setWalk(menu.step, menu.amp);
+    const curl = menu.state === "curl";
+    menu.nap += ((curl ? 1 : 0) - menu.nap) * (1 - Math.exp(-realDt / (curl ? 0.45 : 0.3))); // curls up, jumps up quickly
+    if (menu.state === "turn") menu.angle += realDt * 0.35 * (1 - menu.nap);
+    let s = neutralShape();
     s.front = s.back = 0.85 - 0.8 * menu.nap; // legs folded under: lying on its belly
     if ("knees" in s) s.knees = 0.15;
+    // curled round to its left, nose toward its tail (a bendable spine only; the tail is wrapped round by setMood's curl)
+    if (game.model.bendable !== false) {
+      const c = { bend: 1.74 * menu.nap, dir: Math.PI / 2 }; // (1.74 rad = 100°, the spine's limit)
+      s = game.model.split ? game.model.split({ ...game.model.combine(s), ...c }) : { ...s, ...c };
+    }
     game.shape = s;
     game.R = FC.m3.mul(FC.m3.rot([0, 1, 0], menu.angle), FC.sim.UPRIGHT);
-    game.pos = [0, 0, 0];
+    game.pos = [menu.x, 0, menu.z];
     game.pos[1] = -FC.sim.lowestPoint(game.model, game.R, s, 0);
   }
 
@@ -1106,11 +1190,15 @@
         `${sizeName(game.model)} · feet ${feetOff(game.model, game.R)}°`, `${sizeName(game.twin.model)} · feet ${feetOff(game.twin.model, game.twin.R)}°`]);
     }
     renderer.setWind(!menu.open && game.phase === "falling" ? game.vy : 0); // wind streaks grow with falling speed
+    if (FC.sound) {
+      FC.sound.wind(!menu.open && !game.paused && game.phase === "falling" ? game.vy * Math.min(1, simSpeed() * 2 + 0.3) : 0); // and the wind's roar
+      FC.sound.purr(menu.open && renderer.mood && renderer.mood.sleep > 0 ? 1 : now < purrUntil && !menu.open ? 0.7 : 0); // asleep, or pleased with a perfect landing
+    }
     // The cat's face and tail: frightened while falling (wide pupils, ears back), uneasy floating in zero g; blinking,
     // ear twitches and a lazy tail on the menu and after landing; asleep when the menu has been left alone.
     const falling = !menu.open && game.phase === "falling";
     renderer.setMood({ fear: falling ? 1 : !menu.open && game.phase === "float" ? 0.5 : 0, alive: !falling,
-      sway: menu.open || game.phase === "landed", sleep: menu.open ? Math.max(0, (menu.nap - 0.5) / 0.5) : 0 });
+      sway: menu.open || game.phase === "landed", curl: menu.open ? menu.nap : 0, sleep: menu.open && menu.state === "curl" && (performance.now() - lastActive) / 1000 > game.idle.sleep - 0.6 ? 1 : 0 });
     renderer.setTargetY(menu.open ? MENU_TARGET_Y : Math.max(0.35, game.pos[1]), true, realDt);
     renderer.render();
     controls.show(game.shape);

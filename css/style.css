@@ -129,6 +129,25 @@ body.menu-open #panel, body.menu-open #hud, body.menu-open #coach, body.menu-ope
   background: rgba(26, 31, 41, 0.92); border: 1.5px solid var(--line); cursor: pointer; font-size: 14px; }
 .menu-pill:hover { border-color: #4a566d; }
 .menu-pill.on { border-color: var(--accent); background: rgba(242,154,58,0.16); color: #fff; }
+/* coat swatches: the fur colour over the belly colour (striped for a tabby, dark tips for points) */
+.coat-pick { position: relative; }
+#coat-btn { width: 34px; height: 34px; }
+.coat-pop { position: absolute; top: calc(100% + 8px); left: 50%; transform: translateX(-50%); z-index: 5;
+  display: grid; grid-template-columns: repeat(3, auto); gap: 4px; padding: 8px; border-radius: 12px;
+  background: rgba(18, 21, 28, 0.95); border: 1px solid var(--line); box-shadow: 0 6px 20px rgba(0,0,0,0.5); }
+.coat-pop[hidden] { display: none; }
+.coat-opt { display: flex; align-items: center; gap: 7px; padding: 4px 9px 4px 4px; border-radius: 999px; font-size: 12px;
+  white-space: nowrap; background: transparent; border: 1px solid transparent; color: var(--text); cursor: inherit; }
+.coat-opt:hover { background: rgba(255,255,255,0.07); }
+.coat-opt.on { border-color: var(--accent); background: rgba(242,154,58,0.16); }
+.coat-opt .coat-sw { width: 22px; height: 22px; pointer-events: none; }
+.coat-sw { width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,0.25); cursor: inherit;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.4); transition: transform 0.12s; }
+#coat-btn:hover { transform: scale(1.1); }
+.mute-btn { padding: 2px 6px; font-size: 14px; line-height: 1; border-radius: 999px; background: transparent; border-color: transparent; }
+.mute-btn:hover { border-color: var(--line); }
+.menu-mute { position: fixed; top: 10px; right: 12px; z-index: 3; font-size: 18px; padding: 6px 8px; background: rgba(18, 21, 28, 0.6); }
+#coat-btn[aria-expanded="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(242,154,58,0.45); }
 .menu-pill b { font-size: 16px; color: var(--accent); }
 .menu-info { max-width: 640px; min-height: 2.8em; color: #c9d0dc; font-size: 13px; }
 .menu-actions { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; margin-top: 4px; }

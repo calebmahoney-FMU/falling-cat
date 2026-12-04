@@ -58,6 +58,7 @@
       <button id="pause" title="Pause / resume (P)" aria-label="Pause">&#10074;&#10074;</button>
       <input type="range" id="speed-bar" min="0" max="1" step="0.001" aria-label="Playback speed">
       <span id="speed-bar-out">0.15×</span>
+      <button class="mute-btn" aria-label="Sound">🔊</button>
     </div>
     <button id="stage-drop" class="primary" hidden>Drop</button>
     <!-- Guided lesson card over the scene (filled by js/lessons.js). Phones: folded to one line, tap to open. -->
@@ -245,12 +246,19 @@
 
 <!-- Main menu: buttons laid over the full-screen scene, with the chosen cat turning in the middle. -->
 <div id="menu">
+  <button class="mute-btn menu-mute" aria-label="Sound">🔊</button>
   <div class="menu-top">
     <h1 class="menu-title">CatGrav</h1>
     <p class="menu-sub">How does a cat land on its feet with nothing to push against?</p>
   </div>
   <div class="menu-bottom">
-    <div class="menu-row"><span class="menu-label">Cat</span><div id="menu-models" class="menu-row"></div></div>
+    <div class="menu-row"><span class="menu-label">Cat</span><div id="menu-models" class="menu-row"></div>
+      <!-- the coat: one swatch showing the current coat; it opens a small pop-up of all the coats -->
+      <div class="coat-pick">
+        <button id="coat-btn" class="coat-sw" aria-haspopup="true" aria-expanded="false"></button>
+        <div id="menu-coats" class="coat-pop" role="radiogroup" aria-label="Coat" hidden></div>
+      </div>
+    </div>
     <div id="menu-model-info" class="menu-info"></div>
     <div class="menu-row"><span class="menu-label">Mode</span><div id="menu-modes" class="menu-row"></div></div>
     <div class="menu-actions">
@@ -301,6 +309,7 @@
 <script src="js/touch.js"></script>
 <script src="js/plots.js"></script>
 <script src="js/tips.js"></script>
+<script src="js/sound.js"></script>
 <script src="js/lessons.js"></script>
 <script src="js/game.js"></script>
 <script>

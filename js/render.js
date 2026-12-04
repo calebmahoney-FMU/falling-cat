@@ -255,7 +255,8 @@ FC.Renderer = class {
 
   // ---------- the cat's expressions and little reactions (looks only: nothing here touches the physics) ----------
   // mood: fear 0..1 (pupils wide and round, ears folded back, whiskers swept back: falling), alive (blinks and ear
-  // twitches), sway (lazy tail sway: on the menu and after landing), sleep 0..1 (eyes shut, "z z z": the bored cat's nap).
+  // twitches), sway (lazy tail sway: on the menu and after landing), sleep 0..1 (eyes shut, "z z z": the bored cat's nap),
+  // curl 0..1 (curled up on the ground: the tail laid flat and wrapped round toward the nose).
   setMood(m) { if (!this.fx) this.setupExpressions(); Object.assign(this.mood, m); }
   // A landing reaction: "perfect" (a sparkle burst and a proud tail), "splat" (dizzy stars round the head), or null (clear).
   react(kind) {
@@ -269,7 +270,7 @@ FC.Renderer = class {
     });
   }
   setupExpressions() {
-    this.mood = { fear: 0, alive: true, sway: false, sleep: 0 };
+    this.mood = { fear: 0, alive: true, sway: false, sleep: 0, curl: 0 };
     this.anim = { t: 0, fear: 0, sleep: 0, sway: 0, proud: 0, blinkT: 9, nextBlink: 1.5, ears: [{ t: 9, next: 2.5 }, { t: 9, next: 4.2 }] };
     // A soft four-pointed star (sparkles and dizzy stars) and a "z" (the nap), drawn once.
     const star = this.canvas(64, 64, (g) => {
@@ -334,8 +335,11 @@ FC.Renderer = class {
       // tail: a lazy side-to-side sway (slower and smaller while napping), raised up proudly after a perfect landing
       if (c.tailWag) {
         const sp = 1 - 0.6 * a.sleep;
-        c.tailWag.rotation.z = a.sway * 0.28 * sp * Math.sin(a.t * 1.7 * sp) + a.proud * 0.12 * Math.sin(a.t * 6);
-        c.tailWag.rotation.y = 0.75 * a.proud;
+        c.tailWag.rotation.set(0, 0.75 * a.proud, a.sway * 0.28 * sp * Math.sin(a.t * 1.7 * sp) + a.proud * 0.12 * Math.sin(a.t * 6));
+        if (m.curl > 0.001 && c.tailRest) { // turned from its rest line to lie flat along the inside of the curl (the cat's left)
+          const q = new THREE.Quaternion().setFromUnitVectors(c.tailRest, new THREE.Vector3(0.55, 0.8, -0.25).normalize());
+          c.tailWag.quaternion.premultiply(new THREE.Quaternion().slerp(q, m.curl));
+        }
       }
     }
     // Reactions: sparkles thrown up and out from the cat, falling back as they fade; dizzy stars circling its head.
@@ -793,7 +797,8 @@ FC.Renderer = class {
     if (this.cat) { this.scene.remove(this.cat.root); if (this.cat.com) this.scene.remove(this.cat.com); }
     if (model.kind === "model0") return this.setModel0(model);
     const P = model.params;
-    const coat = model.coat || { fur: "#e0883a", belly: "#f6f0e6", eyes: "#d9a21b" };
+    // the coat: the player's pick from the menu (this.coat), else the model's own
+    const coat = this.coat || model.coat || { fur: "#e0883a", belly: "#f6f0e6", eyes: "#d9a21b" };
     const std = (o) => new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, ...o });
     const fur = this.fur(coat.fur, 1);
     const belly = this.fur(coat.belly, 2);
@@ -939,6 +944,7 @@ FC.Renderer = class {
     tailWag.add(tip);
     tailG.add(tailWag);
     back.add(tailG);
+    const tailRest = along(1, 0).normalize(); // the tail's line at rest (curled up asleep, it is turned round from this)
 
     // Legs: one cylinder per leg segment, re-oriented each frame, with paws
     // and (jointed legs) a ball at each knee/elbow.
@@ -960,7 +966,7 @@ FC.Renderer = class {
 
     root.add(...segs);
     this.scene.add(root);
-    this.cat = { root, segs, legs, model, tailG, tailWag, face };
+    this.cat = { root, segs, legs, model, tailG, tailWag, tailRest, face };
   }
 
   // Place the cat: R = cat-frame -> world rotation, pos = world COM position.
@@ -999,6 +1005,7 @@ FC.Renderer = class {
   // Body segments and legs of a segmented cat at this shape (positions relative to its centre of mass).
   placeParts(cat, model, shape, com) {
     const { segs, legs } = cat;
+    const walk = cat === this.cat && this.walk && this.walk.amp > 0.001 ? this.walk : null;
     if (cat.tailG) cat.tailG.rotation.x = -(shape.tail || 0); // the tail's sweep, about the rump's long axis
     const geo = model.geometry(shape);
     const up = new THREE.Vector3(0, 1, 0);
@@ -1010,7 +1017,8 @@ FC.Renderer = class {
       const toV = (p) => new THREE.Vector3(p[0] - com[0], p[1] - com[1], p[2] - com[2]);
       for (const l of seg.legs) {
         const { parts, knee, paw } = legs[li++];
-        const pts = l.knee ? [toV(l.attach), toV(l.knee), toV(l.foot)] : [toV(l.attach), toV(l.foot)];
+        const [kp, fp] = walk ? this.stepLeg(l, walk) : [l.knee, l.foot];
+        const pts = kp ? [toV(l.attach), toV(kp), toV(fp)] : [toV(l.attach), toV(fp)];
         parts.forEach((part, k) => {
           const d = pts[k + 1].clone().sub(pts[k]);
           part.position.copy(pts[k]).addScaledVector(d, 0.5);
@@ -1021,6 +1029,21 @@ FC.Renderer = class {
         paw.position.copy(pts[pts.length - 1]);
       }
     });
+  }
+
+  // ---------- the menu cat's walk (looks only: the physics never sees it) ----------
+  // phase: walk cycles so far; amp 0..1 (0 = standing). A cat's walk is a "lateral sequence": left hind, left fore,
+  // right hind, right fore, a quarter cycle apart. Each paw slides back along the ground while it bears weight
+  // and is lifted and swung forward in the other half of its cycle; the stance narrows to under the body.
+  setWalk(phase, amp) { this.walk = { phase, amp }; }
+  stepLeg(l, w) {
+    const A = l.attach, front = A[0] > 0, left = A[1] > 0;
+    const ph = 2 * Math.PI * (w.phase + (front ? 0.25 : 0) + (left ? 0 : 0.5));
+    const dx = w.amp * 0.05 * Math.sin(ph); // stride: paw ahead of / behind its rest point (cat frame: x = forward)
+    const lift = w.amp * 0.03 * Math.max(0, Math.cos(ph)) ** 1.5; // off the ground only while swinging forward
+    const narrow = 1 - 0.55 * w.amp;
+    const move = (p, k) => p && [p[0] + k * dx, A[1] + (p[1] - A[1]) * narrow, p[2] + k * lift];
+    return [move(l.knee, 0.55), move(l.foot, 1)];
   }
 
   // ---------- size comparison: a second cat of another size, beside the first, making the same moves ----------
