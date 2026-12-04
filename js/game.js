@@ -1231,7 +1231,10 @@
     renderer.setWind(!menu.open && game.phase === "falling" ? game.vy : 0); // wind streaks grow with falling speed
     if (FC.sound) {
       FC.sound.wind(!menu.open && !game.paused && game.phase === "falling" ? game.vy * Math.min(1, simSpeed() * 2 + 0.3) : 0); // and the wind's roar
-      FC.sound.purr(menu.open && renderer.mood && renderer.mood.sleep > 0 ? 1 : now < petUntil ? 0.9 : now < purrUntil && !menu.open ? 0.7 : 0); // asleep, petted, or pleased with a perfect landing
+      // asleep it purrs as it drifts off, then fades out: full for 30 s, gone 20 s later (deeply asleep)
+      const asleepFor = (now - lastActive) / 1000 - (game.idle.sleep - 0.6);
+      const sleepPurr = Math.min(1, Math.max(0, 1 - (asleepFor - 30) / 20));
+      FC.sound.purr(menu.open && renderer.mood && renderer.mood.sleep > 0 ? sleepPurr : now < petUntil ? 0.9 : now < purrUntil && !menu.open ? 0.7 : 0); // asleep, petted, or pleased with a perfect landing
     }
     // The cat's face and tail: frightened while falling (wide pupils, ears back), uneasy floating in zero g; blinking,
     // ear twitches and a lazy tail on the menu and after landing; asleep when the menu has been left alone.
