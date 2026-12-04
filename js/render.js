@@ -1403,16 +1403,38 @@ FC.Renderer = class {
   }
 
   // ---------- background on or off: off, the whole backdrop (garden, buildings, sky, height pole, mat) gives way to
-  // a plain grey studio, a floor that fades into the backdrop with distance, so there is nothing but the cat (and
-  // its shadow, which still shows where the ground is) to look at ----------
+  // a plain grey studio: a floor with a 1 m grid (out from the drop point), fading into the backdrop with distance,
+  // and behind the cat a wall of graph paper (1 m squares, a bolder line every 5 m) marked with the height, so the
+  // fall and the landing can still be measured with nothing else to look at. The wall stands 2 m behind the cat's
+  // line of fall, square to the camera (it turns as the view is turned); heights on it are true at the camera's
+  // own height, and read slightly apart (by perspective) well above or below it. ----------
   setBackground(on) {
     on = on !== false;
     if (on === this.bgOn) return;
     this.bgOn = on;
     if (!this.studio) {
       this.studioColor = new THREE.Color(0xe4e7eb);
-      this.studio = new THREE.Mesh(new THREE.CircleGeometry(200, 64), new THREE.MeshStandardMaterial({ color: 0x8e969f, roughness: 1 }));
-      this.studio.rotation.x = -Math.PI / 2; this.studio.position.y = -0.002; this.studio.receiveShadow = true;
+      this.studio = new THREE.Group();
+      const floor = new THREE.Mesh(new THREE.CircleGeometry(200, 64), new THREE.MeshStandardMaterial({ color: 0x8e969f, roughness: 1 }));
+      floor.rotation.x = -Math.PI / 2; floor.position.y = -0.002; floor.receiveShadow = true;
+      const grid = new THREE.GridHelper(60, 60, 0x5d646d, 0x737b85);
+      grid.material.transparent = true; grid.material.opacity = 0.55; grid.material.depthWrite = false; grid.position.y = 0.001;
+      // the wall: one texture tile is 5 m × 5 m, lines every metre, the bolder one on the tile's bottom and left
+      // edges, so the bold lines fall at 0, 5, 10 m ... up from the ground and the faint ones on whole metres
+      const W = 24, H = 96;
+      const paper = this.canvas(256, 256, (g, w, h) => {
+        g.fillStyle = "#eef0f3"; g.fillRect(0, 0, w, h);
+        g.fillStyle = "#a9b0b9";
+        for (let k = 1; k < 5; k++) { const p = Math.round((k * w) / 5); g.fillRect(p - 1, 0, 2, h); g.fillRect(0, h - p - 1, w, 2); }
+        g.fillStyle = "#6f7782"; g.fillRect(0, 0, 4, h); g.fillRect(0, h - 4, w, 4);
+      });
+      paper.wrapS = paper.wrapT = THREE.RepeatWrapping;
+      paper.repeat.set(W / 5, H / 5); paper.offset.set(1 - ((W / 10) % 1), 0); // a bold line straight behind the cat
+      const wall = new THREE.Mesh(new THREE.PlaneGeometry(W, H).translate(0, H / 2, 0), new THREE.MeshBasicMaterial({ map: paper, fog: false }));
+      // heights, beside the cat's line of fall, on every metre
+      for (let m = 1; m <= 93; m++) { const l = this.label(`${m} m`, -1.5, m); l.position.z = 0.02; l.scale.multiplyScalar(1.8); l.position.x += 0.2; wall.add(l); }
+      this.studioWall = wall;
+      this.studio.add(floor, grid, wall);
       this.scene.add(this.studio);
     }
     const all = [...this.bgObjs, this.pole, this.pad, this.sky, this.scenery && this.scenery.near, this.scenery && this.scenery.world];
@@ -1507,6 +1529,10 @@ FC.Renderer = class {
     this.sky.position.copy(this.camera.position); // the sky dome travels with the camera
     this.sun.position.set(target.x + 2, target.y + 6, target.z + 3);
     this.sun.target.position.copy(target);
+    if (this.studio && this.studio.visible) { // the studio's height wall: 2 m behind the cat, square to the camera
+      this.studioWall.position.set(target.x - 2 * Math.sin(theta), 0, target.z - 2 * Math.cos(theta));
+      this.studioWall.rotation.y = theta;
+    }
     this.updateEffects(dt);
     if (this.updateScenery) this.updateScenery(dt);
     this.renderer.render(this.scene, this.camera);
