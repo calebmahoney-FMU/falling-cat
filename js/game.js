@@ -1353,10 +1353,14 @@
     // signed, like the plot); none at all once the (held, fading) value would read 0.0, so a still cat shows no arrows
     const parts = momentumArrows ? [] : info.map((p, i) => ({ pos: v.add(game.pos, mv(R, p.cm)), dir: v.scale(col(ax), markHold.sign[i]),
       size: markHold.L[i] < 5e-5 ? 0 : markHold.L[i] / maxL, color: p.color, name: `${names[i]} ${(Math.abs(p.L) < 5e-5 ? 0 : p.L * 1e3).toFixed(1)}` }));
-    // inertia rings: a ring around the long axis, level with each part, of radius k = √(I/m) (the radius of
-    // gyration: where the part's whole mass would sit to give the same I), labelled with I
+    // inertia rings: a ring around the long axis, level with each part, labelled with I, whose radius is
+    // proportional to I on one scale shared by both parts (the I plot's: its largest value in the window → 18 cm),
+    // so the bigger ring is always the part that is harder to spin, and a ring grows as its part's mass moves out.
+    // (Not the radius of gyration √(I/m): that shows how spread out a part's mass is, but a light part held far
+    // out, like Model 0's leg, would get the bigger ring with the smaller I.)
     const inames = pair === "fb" ? ["front", "back"] : pair === "bt" ? ["body", "tail"] : ["body", legW];
-    const inertia = info.map((p, i) => ({ center: v.add(game.pos, v.scale(x, p.cm[0])), axis: x, k: Math.sqrt(p.I / Math.max(p.m, 1e-9)),
+    const Imax = Math.max(1e-9, info[0].I, info[1].I, ...S.map((q) => (q.I[pair] ? Math.max(q.I[pair][0], q.I[pair][1]) : 0)));
+    const inertia = info.map((p, i) => ({ center: v.add(game.pos, v.scale(x, p.cm[0])), axis: x, k: (0.18 * p.I) / Imax,
       color: p.color, name: `I ${inames[i]} ${(p.I * 1e3).toFixed(1)}` }));
     renderer.setMarkers({ com: game.pos, up: col(2), tilt, axis: markHold.axis ? mv(R, markHold.axis) : null, speed,
       turnStrength: Math.min(1, markHold.speed / 60), parts, inertia, spins, show: which });

@@ -833,8 +833,8 @@ FC.Renderer = class {
       mk.turnMat.opacity = 0.2 + 0.4 * Math.min(1, m.turnStrength ?? 1);
       label(mk.turnLabel, `ω ${Math.round(m.speed)}°/s`);
     }
-    // Moment of inertia: for each part, a ring around the long axis of radius k = √(I/m) (radius of gyration),
-    // level with the part; the ring grows when mass moves away from the axis (e.g. a leg unfolds)
+    // Moment of inertia: for each part, a ring around the long axis, level with the part, of radius k
+    // proportional to its I (game.js sets the shared scale); the ring grows when mass moves away from the axis
     (m.inertia || []).forEach((q, i) => {
       const ring = mk.I[i], lab = mk.Ilabels[i], k = Math.max(0.01, Math.min(0.4, q.k));
       ring.visible = lab.visible = true;
