@@ -147,7 +147,7 @@ const loopD = [{ bendF: 50 * deg, bendB: 25 * deg, front: 0 }, { dir: Math.PI },
 
 // ---------- exact results through the game builder ----------
 { // Kane–Scher: model B's body with massless legs
-  const ks = FC.makeTwoCylinderModel({ id: "KS", name: "KS", description: "", params: { ...model("B").params, legMass: 0 } });
+  const ks = FC.makeTwoCylinderModel({ id: "KS", name: "KS", description: "", params: { ...model("B").params, legMass: 0, tailMass: 0 } }); // no legs, no tail: the exact formula has neither
   let worst = 0;
   for (const bd of [40, 80, 120]) {
     const b = bd * deg, s0 = { ...FC.sim.neutral(ks), bend: 0, dir: 0 };

@@ -315,7 +315,9 @@ FC.makeTwoCylinderModel = function (opts) {
   // mem.stage records the move in progress ("roll", "pump" or "land") for the narrator.
   function combinedAutopilot(s, info, mem) {
     const { roll, pitch, timeLeft } = info;
-    if (Math.abs(roll) > (mem.pump ? 20 : 8) * deg) {
+    // (once it has settled into the landing pose it only goes back to rolling past 12°, not 8°, so a roll hovering
+    // at 8° doesn't flip it between the two every step)
+    if (Math.abs(roll) > (mem.pump ? 20 : mem.stage === "land" ? 12 : 8) * deg) {
       mem.pump = null;
       mem.stage = "roll";
       // Full bend for big errors. Roll per lap grows roughly with bend², so ease
@@ -334,7 +336,10 @@ FC.makeTwoCylinderModel = function (opts) {
       const bend = pumpBend(pitch, timeLeft);
       if (timeLeft - LAND_PREP >= getPumpTable()[0].t) {
         const pikeDir = Math.round(s.dir / (2 * Math.PI)) * 2 * Math.PI; // nearest "toward belly"
-        mem.pump = { steps: pumpSteps(Math.sign(pitch), pikeDir, bend), i: 0 };
+        // Straighten the spine first, keeping its bend direction: swinging a still-bent spine round to "toward the
+        // belly" is itself a bend-and-twist move, and it tipped the nose the wrong way by up to 5° before the pump
+        // began (worst for nose-down starts, once the tail made the cat lopsided front to back).
+        mem.pump = { steps: [{ bend: 0, dir: s.dir }, ...pumpSteps(Math.sign(pitch), pikeDir, bend)], i: 0 };
       }
     }
     if (mem.pump) {

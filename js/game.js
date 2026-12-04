@@ -216,6 +216,7 @@
 
   function reset() {
     hideBanner();
+    renderer.react(null); // clear any landing reaction (sparkles, dizzy stars, proud tail)
     game.demo = false;
     controls.enabled = true;
     if (game.mode === "watch") {
@@ -483,6 +484,8 @@
     else if (worst < 100) [title, cls] = ["Clumsy landing", "bad"];
     else [title, cls] = ["Splat! Landed on its back", "bad"];
     const success = worst < 45;
+    // the cat's own reaction: sparkles and a proud tail for a perfect landing, dizzy stars for a splat
+    renderer.react(worst < 20 ? "perfect" : worst >= 100 ? "splat" : null);
 
     const realT = game.t / simSpeed();
     let text = `Front feet ${aF.toFixed(0)}° from down · back feet ${aB.toFixed(0)}°\n`;
@@ -947,7 +950,13 @@
   const MENU_TARGET_Y = -0.05;
   const MODEL_SHORT = { A: "Tuck-and-turn", B: "Two-cylinder", C: "Jointed legs", D: "Flexible spine" };
   const MODEL_TAGS = { A: "Simplest", B: "Base model", C: "More detailed", D: "Most detailed" };
-  const menu = { open: false, model: store.get("menuModel", "B"), mode: store.get("menuMode", "challenge"), angle: 0.6 };
+  const menu = { open: false, model: store.get("menuModel", "B"), mode: store.get("menuMode", "challenge"), angle: 0.6, nap: 0 };
+  // The bored cat: left alone on the menu for NAP_AFTER seconds (no mouse, touch or key), it lies down and naps;
+  // any movement wakes it. (game.napAfter can be changed from the console to try it.)
+  game.napAfter = 30;
+  let lastActive = performance.now();
+  for (const ev of ["pointermove", "pointerdown", "keydown", "wheel", "touchstart"])
+    addEventListener(ev, () => (lastActive = performance.now()), { capture: true, passive: true });
 
   // Buttons for the models and modes; the chosen model's description goes in one line below.
   function buildMenu() {
@@ -1007,6 +1016,7 @@
       setModel(FC.models.some((m) => m.id === id && m.inMenu !== false) ? id : "B");
     }
     menu.open = true;
+    renderer.react(null); // no sparkles, dizzy stars or proud tail on the menu
     hideBanner();
     menu.model = game.model.id;
     if (sync) menu.mode = game.mode;
@@ -1039,9 +1049,11 @@
 
   // Behind the menu: the chosen cat stands on the ground, legs out, slowly turning.
   function menuPreview(realDt) {
-    menu.angle += realDt * 0.35;
+    const napping = performance.now() - lastActive > game.napAfter * 1000;
+    menu.nap += ((napping ? 1 : 0) - menu.nap) * (1 - Math.exp(-realDt / (napping ? 0.9 : 0.35))); // lies down slowly, jumps up quickly
+    menu.angle += realDt * 0.35 * (1 - menu.nap); // stops turning while it naps
     const s = neutralShape();
-    s.front = s.back = 0.85;
+    s.front = s.back = 0.85 - 0.8 * menu.nap; // legs folded under: lying on its belly
     if ("knees" in s) s.knees = 0.15;
     game.shape = s;
     game.R = FC.m3.mul(FC.m3.rot([0, 1, 0], menu.angle), FC.sim.UPRIGHT);
@@ -1094,6 +1106,11 @@
         `${sizeName(game.model)} · feet ${feetOff(game.model, game.R)}°`, `${sizeName(game.twin.model)} · feet ${feetOff(game.twin.model, game.twin.R)}°`]);
     }
     renderer.setWind(!menu.open && game.phase === "falling" ? game.vy : 0); // wind streaks grow with falling speed
+    // The cat's face and tail: frightened while falling (wide pupils, ears back), uneasy floating in zero g; blinking,
+    // ear twitches and a lazy tail on the menu and after landing; asleep when the menu has been left alone.
+    const falling = !menu.open && game.phase === "falling";
+    renderer.setMood({ fear: falling ? 1 : !menu.open && game.phase === "float" ? 0.5 : 0, alive: !falling,
+      sway: menu.open || game.phase === "landed", sleep: menu.open ? Math.max(0, (menu.nap - 0.5) / 0.5) : 0 });
     renderer.setTargetY(menu.open ? MENU_TARGET_Y : Math.max(0.35, game.pos[1]), true, realDt);
     renderer.render();
     controls.show(game.shape);
@@ -1358,6 +1375,7 @@
   if (qs.has("lesson")) startLesson(+qs.get("lesson"));
   else if (qs.has("lessons")) openLessonsHome();
   FC.game = game; // handy for debugging from the console
+  FC.renderer = renderer;
   FC.controls = controls; // (and the target shape the panel, keys and touch controls write)
   FC.renderer = renderer; // (and the scene, for close-up screenshots)
   requestAnimationFrame(frame);

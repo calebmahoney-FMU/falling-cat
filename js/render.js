@@ -252,12 +252,131 @@ FC.Renderer = class {
     this.scene.add(this.puff.specks);
   }
   setWind(speed) { this.wind.speed = Math.max(0, speed || 0); }
+
+  // ---------- the cat's expressions and little reactions (looks only: nothing here touches the physics) ----------
+  // mood: fear 0..1 (pupils wide and round, ears folded back, whiskers swept back: falling), alive (blinks and ear
+  // twitches), sway (lazy tail sway: on the menu and after landing), sleep 0..1 (eyes shut, "z z z": the bored cat's nap).
+  setMood(m) { if (!this.fx) this.setupExpressions(); Object.assign(this.mood, m); }
+  // A landing reaction: "perfect" (a sparkle burst and a proud tail), "splat" (dizzy stars round the head), or null (clear).
+  react(kind) {
+    if (!this.fx) this.setupExpressions();
+    const r = this.fx;
+    r.kind = kind; r.t = 0; r.fresh = true;
+    r.proud = kind === "perfect";
+    if (kind === "perfect") r.sparkV.forEach((v, i) => {
+      const a = (i / r.sparkV.length) * Math.PI * 2 + 0.3 * Math.sin(i * 7.1), up = 0.9 + 0.8 * ((i * 53) % 10) / 10;
+      v.set(Math.cos(a) * (0.5 + 0.25 * ((i * 31) % 10) / 10), up, Math.sin(a) * (0.5 + 0.25 * ((i * 17) % 10) / 10));
+    });
+  }
+  setupExpressions() {
+    this.mood = { fear: 0, alive: true, sway: false, sleep: 0 };
+    this.anim = { t: 0, fear: 0, sleep: 0, sway: 0, proud: 0, blinkT: 9, nextBlink: 1.5, ears: [{ t: 9, next: 2.5 }, { t: 9, next: 4.2 }] };
+    // A soft four-pointed star (sparkles and dizzy stars) and a "z" (the nap), drawn once.
+    const star = this.canvas(64, 64, (g) => {
+      g.translate(32, 32); g.fillStyle = "#fff3b0"; g.shadowColor = "#ffd24a"; g.shadowBlur = 10;
+      g.beginPath();
+      for (let k = 0; k < 8; k++) { const r = k % 2 ? 7 : 26, a = (k * Math.PI) / 4 - Math.PI / 2; g.lineTo(r * Math.cos(a), r * Math.sin(a)); }
+      g.closePath(); g.fill();
+    });
+    const zee = this.canvas(64, 64, (g) => {
+      g.font = "bold 52px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+      g.lineWidth = 6; g.strokeStyle = "rgba(20,24,30,0.7)"; g.strokeText("z", 32, 30);
+      g.fillStyle = "#ffffff"; g.fillText("z", 32, 30);
+    });
+    const sprite = (map, size, color = 0xffffff) => {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map, color, transparent: true, depthWrite: false, opacity: 0 }));
+      sp.scale.setScalar(size); sp.visible = false; this.scene.add(sp); return sp;
+    };
+    const N = 22, pos = new Float32Array(N * 3), geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    const sparks = new THREE.Points(geo, new THREE.PointsMaterial({ map: star, color: 0xffc83a, size: 0.07, transparent: true,
+      opacity: 0, depthWrite: false })); // gold, not additive: additive washes out to white against the bright sky
+    sparks.frustumCulled = false; sparks.visible = false; this.scene.add(sparks);
+    this.fx = { kind: null, t: 0, proud: false, fresh: false, sparks, sparkV: Array.from({ length: N }, () => new THREE.Vector3()),
+      origin: new THREE.Vector3(), dizzy: [0, 1, 2].map(() => sprite(star, 0.06, 0xffc83a)), zees: [0, 1, 2].map(() => sprite(zee, 0.05)) };
+  }
+  updateExpressions(dt) {
+    if (!this.fx) this.setupExpressions();
+    const m = this.mood, a = this.anim, fx = this.fx;
+    a.t += dt;
+    const ease = (cur, to, tau) => cur + (to - cur) * (1 - Math.exp(-dt / tau));
+    a.fear = ease(a.fear, m.fear, m.fear > a.fear ? 0.07 : 0.5); // eyes go wide at once, calm down slowly
+    a.sleep = ease(a.sleep, m.sleep, 0.6);
+    a.sway = ease(a.sway, m.sway ? 1 : 0, 0.5);
+    a.proud = ease(a.proud, fx.proud ? 1 : 0, fx.proud ? 0.12 : 0.4);
+    // Blinks every 2-6 s (now and then a double blink); ears twitch on their own clocks.
+    if (m.alive && a.fear < 0.4 && a.sleep < 0.5) {
+      if ((a.nextBlink -= dt) <= 0) { a.blinkT = 0; a.nextBlink = Math.random() < 0.2 ? 0.25 : 2 + Math.random() * 4; }
+      a.ears.forEach((e) => { if ((e.next -= dt) <= 0) { e.t = 0; e.next = 3 + Math.random() * 6; } });
+    }
+    a.blinkT += dt;
+    a.ears.forEach((e) => (e.t += dt));
+    const blink = a.blinkT < 0.16 ? Math.sin((Math.PI * a.blinkT) / 0.16) : 0;
+    const shut = Math.max(blink, a.sleep);
+    for (const c of [this.cat, this.twin]) {
+      if (!c || !c.face) continue;
+      const f = c.face, fr = a.fear;
+      // eyes: squashed shut for a blink or a nap; pupils from slits to big round discs when frightened
+      f.eyes.forEach((e) => { e.g.scale.z = 1 - 0.9 * shut; e.pu.scale.set(0.9 + 0.15 * fr, 0.38 + 0.95 * fr, 1.25 + 0.15 * fr); });
+      // ears: a quick flick (a twitch), folded back and flat when frightened, drooping a little when asleep
+      f.ears.forEach((e, i) => {
+        const tw = a.ears[i].t < 0.28 ? Math.sin((Math.PI * a.ears[i].t) / 0.28) : 0;
+        e.g.rotation.set(e.rx - e.side * (0.35 * tw + 0.15 * a.sleep), -0.9 * fr, 0);
+      });
+      // whiskers: tips swept back along the face when frightened
+      const w = f.whiskers, arr = w.attr.array;
+      for (let j = 0; j < arr.length; j += 6) {
+        arr[j + 3] = w.base[j + 3] - 0.045 * fr;
+        arr[j + 4] = w.base[j + 4] * (1 - 0.35 * fr);
+        arr[j + 5] = w.base[j + 5] + 0.012 * fr;
+      }
+      w.attr.needsUpdate = true;
+      // tail: a lazy side-to-side sway (slower and smaller while napping), raised up proudly after a perfect landing
+      if (c.tailWag) {
+        const sp = 1 - 0.6 * a.sleep;
+        c.tailWag.rotation.z = a.sway * 0.28 * sp * Math.sin(a.t * 1.7 * sp) + a.proud * 0.12 * Math.sin(a.t * 6);
+        c.tailWag.rotation.y = 0.75 * a.proud;
+      }
+    }
+    // Reactions: sparkles thrown up and out from the cat, falling back as they fade; dizzy stars circling its head.
+    fx.t += dt;
+    const head = this.cat && this.cat.face ? this.cat.face.head.getWorldPosition(new THREE.Vector3()) : this.catPos;
+    if (fx.fresh) { fx.origin.copy(this.catPos); fx.fresh = false; }
+    const sOn = fx.kind === "perfect" && fx.t < 1.2;
+    fx.sparks.visible = sOn;
+    if (sOn) {
+      const arr = fx.sparks.geometry.attributes.position.array, k = fx.t;
+      fx.sparkV.forEach((v, i) => arr.set([fx.origin.x + v.x * 0.45 * k, fx.origin.y + 0.05 + v.y * 0.9 * k - 1.2 * k * k, fx.origin.z + v.z * 0.45 * k], i * 3));
+      fx.sparks.geometry.attributes.position.needsUpdate = true;
+      fx.sparks.material.opacity = Math.min(1, 4 * k) * (1 - k / 1.2);
+      fx.sparks.material.size = 0.07 * (1 - (0.4 * k) / 1.2);
+    }
+    const dOn = fx.kind === "splat" && fx.t < 3;
+    fx.dizzy.forEach((sp, i) => {
+      sp.visible = dOn;
+      if (!dOn) return;
+      const ang = fx.t * 5 + (i * 2 * Math.PI) / 3;
+      sp.position.set(head.x + 0.07 * Math.cos(ang), head.y + 0.09 + 0.012 * Math.sin(ang * 2), head.z + 0.07 * Math.sin(ang));
+      sp.material.opacity = Math.min(1, fx.t * 5) * Math.min(1, (3 - fx.t) * 2);
+      sp.material.rotation = fx.t * 4;
+    });
+    // The nap: three z's rising from the head in turn, drifting and growing as they fade.
+    fx.zees.forEach((sp, i) => {
+      sp.visible = a.sleep > 0.6;
+      if (!sp.visible) return;
+      const u = (a.t / 2.4 + i / 3) % 1;
+      sp.position.set(head.x + 0.03 + 0.08 * u, head.y + 0.08 + 0.22 * u, head.z + 0.02 * Math.sin(u * 6));
+      sp.scale.setScalar(0.035 + 0.05 * u);
+      sp.material.opacity = ((a.sleep - 0.6) / 0.4) * Math.sin(Math.PI * u);
+    });
+  }
   // A puff at (x, z), bigger for a harder landing (impact in body weights).
   landingPuff(x, z, impact) {
     const s = Math.min(1, Math.max(0.25, Math.log10(Math.max(1, impact)) / 2.2));
     Object.assign(this.puff, { t: 0, x, z, s });
   }
   updateEffects(dt) {
+    this.updateExpressions(dt);
     const w = this.wind, op = Math.min(0.75, Math.max(0, (w.speed - 1.5) / 8));
     w.lines.material.opacity = op;
     w.lines.visible = op > 0.01;
@@ -753,6 +872,8 @@ FC.Renderer = class {
     nose.position.set(0.069, 0, -0.002); nose.scale.set(0.7, 1.2, 0.8);
     head.add(nose);
     const iris = std({ color: coat.eyes || "#d9a21b", roughness: 0.25 });
+    // Moving parts of the face, for the cat's expressions (setMood): eyes (blink, pupils), ears (twitch, fold back), whiskers.
+    const face = { head, eyes: [], ears: [] };
     const white = std({ color: 0xf4f1ea, roughness: 0.3 });
     for (const side of [1, -1]) {
       // Eye: white ball, coloured iris, vertical slit pupil, and a highlight.
@@ -766,6 +887,7 @@ FC.Renderer = class {
       const glint = new THREE.Mesh(new THREE.SphereGeometry(0.0019, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }));
       glint.position.set(0.0122, side * -0.0025, 0.0032); eye.add(glint);
       head.add(eye);
+      face.eyes.push({ g: eye, pu });
       // Ears: outer cone in fur (or points), pink inside.
       const ear = new THREE.Group();
       ear.position.set(0.0, side * 0.03, 0.053);
@@ -774,6 +896,7 @@ FC.Renderer = class {
       const inner = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.03, 10), pink);
       inner.position.set(0.008, 0, -0.004); ear.add(inner);
       head.add(ear);
+      face.ears.push({ g: ear, side, rx: ear.rotation.x });
     }
     // Whiskers: three per side, fanning out from the muzzle.
     const wpos = [];
@@ -781,6 +904,7 @@ FC.Renderer = class {
       wpos.push(0.058, side * 0.016, -0.014 + k * 0.004, 0.07, side * 0.085, -0.02 + k * 0.014);
     const wg = new THREE.BufferGeometry(); wg.setAttribute("position", new THREE.Float32BufferAttribute(wpos, 3));
     head.add(new THREE.LineSegments(wg, new THREE.LineBasicMaterial({ color: 0xf2f2f0, transparent: true, opacity: 0.75 })));
+    face.whiskers = { attr: wg.attributes.position, base: wpos.slice() };
     front.add(head);
 
     // Tail on the back segment (visual only, massless in every model): thick at the base, tapering to the tip.
@@ -807,10 +931,13 @@ FC.Renderer = class {
       }
     }
     tailGeom.computeVertexNormals();
-    tailG.add(shadow(new THREE.Mesh(tailGeom, tailFur)));
+    // (the drawn tail sits in tailWag, which only the expressions move: a lazy sway, a proud flick; the physics' tail is tailG)
+    const tailWag = new THREE.Group();
+    tailWag.add(shadow(new THREE.Mesh(tailGeom, tailFur)));
     const tip = new THREE.Mesh(new THREE.SphereGeometry(tr * 0.4, 10, 8), tailFur);
     tip.position.copy(tailCurve.getPointAt(1));
-    tailG.add(tip);
+    tailWag.add(tip);
+    tailG.add(tailWag);
     back.add(tailG);
 
     // Legs: one cylinder per leg segment, re-oriented each frame, with paws
@@ -833,7 +960,7 @@ FC.Renderer = class {
 
     root.add(...segs);
     this.scene.add(root);
-    this.cat = { root, segs, legs, model, tailG };
+    this.cat = { root, segs, legs, model, tailG, tailWag, face };
   }
 
   // Place the cat: R = cat-frame -> world rotation, pos = world COM position.
