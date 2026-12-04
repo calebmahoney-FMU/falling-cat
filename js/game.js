@@ -903,6 +903,9 @@
   });
   $("com-on").checked = store.get("com", false);
   $("com-on").addEventListener("change", () => store.set("com", $("com-on").checked));
+  // Background on or off (kept between visits); the menu always shows the garden.
+  $("bg-on").checked = store.get("bg", true);
+  $("bg-on").addEventListener("change", () => { store.set("bg", $("bg-on").checked); $("bg-on").blur(); });
   // Live plots: on by default on computers, off on phones (small screen); remembered.
   $("plots-on").checked = store.get("plots", !TOUCH);
   $("plots-on").addEventListener("change", () => store.set("plots", $("plots-on").checked));
@@ -970,7 +973,7 @@
   // (Looks only, for every model: A's spine only twists, so A lies down straight with its legs tucked in.)
   // Before that it may stop to wash a paw (from 2.5 to 5.8 s idle); after the walk it kneads the ground before
   // curling up; woken from its nap, it gets up, stretches with its back arched and yawns, then says "mrrp?".
-  game.idle = { walk: 7, sleep: 15 };
+  game.idle = { walk: 7, sleep: 15, face: -1.1 }; // face: see menuPreview (knead)
   const WALK = { r: 0.16, v: 0.25, stride: 0.05 }; // circle radius (m), walking speed (m/s), paw stride amplitude (m)
   let lastActive = performance.now(), purrUntil = 0, petUntil = 0;
   // The mouse, for the cat's eyes (it watches the cursor) and for petting (a click on the cat, not a drag).
@@ -1125,6 +1128,13 @@
     if (menu.state === "curl" && idle < 0.5) { menu.state = menu.nap > 0.7 ? "wake" : "turn"; menu.wakeT = 0; } // woken up
     if (menu.state === "knead") { // treading the ground before lying down (any movement and it gives up)
       menu.kneadT += realDt;
+      // ...turning on the spot as it treads, so it curls up facing the camera (game.idle.face: the turn from
+      // "nose to the camera" that, once curled round to its left, leaves its face toward the screen; a spine
+      // that cannot bend lies straight, nose to the camera)
+      const U = FC.sim.UPRIGHT, cam = renderer.camera.position;
+      const want = Math.atan2(U[6], U[0]) + (game.model.bendable !== false ? game.idle.face : 0) - Math.atan2(cam.z - menu.z, cam.x - menu.x);
+      const d = Math.atan2(Math.sin(want - menu.angle), Math.cos(want - menu.angle));
+      menu.angle += d * (1 - Math.exp(-realDt / 0.3));
       if (idle < 0.5) menu.state = "turn"; else if (menu.kneadT > 1.4) menu.state = "curl";
     }
     let stretch = 0;
@@ -1204,6 +1214,7 @@
     }
     renderer.updateCat(game.shape, game.R, game.pos);
     renderer.setCom($("com-on").checked && !menu.open);
+    renderer.setBackground($("bg-on").checked || menu.open);
     renderer.showTwin(!menu.open);
     // the camera looks at the point halfway between the two cats (or at the cat alone, and in the menu)
     const twinOn = !!game.twin && !menu.open;

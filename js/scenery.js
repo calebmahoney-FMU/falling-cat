@@ -16,9 +16,9 @@
   const mat4 = (x, y, z, ry = 0, sx = 1, sy = sx, sz = sx, rx = 0, rz = 0) =>
     new THREE.Matrix4().compose(new V(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new V(sx, sy, sz));
 
-  // Several geometries, each placed by a matrix, merged into one (position, normal, uv), to draw in one call.
+  // Several geometries, each placed by a matrix, merged into one (position, normal, uv, colour), to draw in one call.
   function merge(parts) {
-    const pos = [], nor = [], uv = [];
+    const pos = [], nor = [], uv = [], col = [];
     for (const [geo, m] of parts) {
       const g = geo.index ? geo.toNonIndexed() : geo.clone();
       if (m) g.applyMatrix4(m);
@@ -27,6 +27,7 @@
         pos.push(a.position.getX(i), a.position.getY(i), a.position.getZ(i));
         nor.push(a.normal.getX(i), a.normal.getY(i), a.normal.getZ(i));
         uv.push(a.uv ? a.uv.getX(i) : 0, a.uv ? a.uv.getY(i) : 0);
+        col.push(a.color ? a.color.getX(i) : 1, a.color ? a.color.getY(i) : 1, a.color ? a.color.getZ(i) : 1);
       }
       g.dispose();
     }
@@ -34,6 +35,7 @@
     out.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
     out.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
     out.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    out.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
     return out;
   }
   // Many copies of one mesh (matrices, and optional colours that tint the material).
@@ -65,10 +67,50 @@
     return m;
   }
 
+  // Foliage made of many clumps, shaded as one canopy: light baked into its vertex colours (darker low down and deep
+  // in the gaps between clumps, where little skylight gets in; a touch warmer on top, in the sun), and normals bent
+  // toward the canopy's own (outward from its centre), so it shades as one soft mass instead of a heap of balls.
+  // R: the canopy's radius; soft: how far the normals bend (1: wholly outward, as for leaf cards); floor: the
+  // brightness at the very bottom.
+  function canopy(parts, R, soft = 0.5, floor = 0.42) {
+    const g = merge(parts), p = g.attributes.position, n = g.attributes.normal, c = g.attributes.color, v = new V(), m = new V();
+    const cl = (x) => Math.min(1, Math.max(0, x));
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i); m.fromBufferAttribute(n, i);
+      const t = cl((v.y / R + 1) / 2), d = cl((v.length() / R - 0.4) / 0.55);
+      const b = (floor + (1 - floor) * t * t * (3 - 2 * t)) * (0.5 + 0.5 * d);
+      c.setXYZ(i, b * (0.95 + 0.1 * t), b, b * (0.92 - 0.12 * t));
+      if (v.lengthSq() > 1e-9) { m.lerp(v.normalize(), soft).normalize(); n.setXYZ(i, m.x, m.y, m.z); }
+    }
+    return g;
+  }
+  // Clumps round a canopy: n lumpy balls spread evenly over a sphere of radius rad (a spiral from top to bottom,
+  // the lowest at height `low`), each of size sz[0]..sz[1], round a core ball; det: the balls' detail (1 for far off).
+  function clumps(q, n, rad, sz, core, low = -0.55, squash = 1, det = 2) {
+    const parts = [[blob(det, 100 * q(), 0.15), mat4(0, 0, 0, 0, core, core * squash, core)]];
+    for (let k = 0; k < n; k++) {
+      const y = 0.95 - ((0.95 - low) * (k + 0.5)) / n, rr = Math.sqrt(1 - y * y), a = k * 2.39996 + q() * 0.6;
+      const s = sz[0] + (sz[1] - sz[0]) * q();
+      parts.push([blob(det, 100 * q(), 0.2), mat4(rad * rr * Math.cos(a), rad * y * squash, rad * rr * Math.sin(a), q() * 6.28, s, s * 0.85, s)]);
+    }
+    return parts;
+  }
+  // Leaf sprays round a canopy's edge: crossed cards (a cluster of leaves on a see-through texture) poking out of the
+  // surface, which break up its smooth outline; lit as the canopy is (normals outward from its centre).
+  function sprays(q, n, R, size, low = -0.4, squash = 1) {
+    const parts = [], card = new THREE.PlaneGeometry(1, 1);
+    for (let k = 0; k < n; k++) {
+      const y = low + (1 - low) * q(), rr = Math.sqrt(1 - y * y), a = q() * 6.28, d = R * (0.9 + 0.12 * q()), s = size * (0.75 + 0.5 * q());
+      const x0 = d * rr * Math.cos(a), y0 = d * y * squash, z0 = d * rr * Math.sin(a), ry = q() * 6.28, rx = (q() - 0.5) * 1.2;
+      parts.push([card, mat4(x0, y0, z0, ry, s, s, s, rx)], [card, mat4(x0, y0, z0, ry + Math.PI / 2, s, s, s, rx)]);
+    }
+    return canopy(parts, R * squash, 1, 0.5);
+  }
+
   P.buildScenery = function () {
     const r = this.rng(2024), few = this.touch; // phones and tablets get fewer grass tufts and distant trees
-    const S = (this.scenery = { time: { value: 0 }, clouds: [], birds: [], flock: null, nextFlock: 6, near: new THREE.Group() });
     const world = new THREE.Group();
+    const S = (this.scenery = { time: { value: 0 }, clouds: [], birds: [], flock: null, nextFlock: 6, near: new THREE.Group(), world });
     this.scene.add(S.near, world);
     const add = (...o) => world.add(...o);
     const std = (o) => new THREE.MeshStandardMaterial({ roughness: 0.9, ...o });
@@ -192,15 +234,15 @@
       glass(DOOR_X - 0.72, DOOR_X + 0.72, 0.1, 2.35, false); // the doors
       g.fillStyle = "#33383d"; g.fillRect(X(DOOR_X) - 3, Y(2.35), 6, 2.25 * 128);
       g.fillStyle = "#cfd3d6"; g.fillRect(X(DOOR_X) - 22, Y(1.4), 5, 70); g.fillRect(X(DOOR_X) + 17, Y(1.4), 5, 70); // handles
-      g.fillStyle = "#2f5d4a"; g.fillRect(X(DOOR_X) - 60, Y(2.92), 120, 44); // house sign
-      g.fillStyle = "#f1ede2"; g.font = "bold 30px system-ui, sans-serif"; g.textAlign = "center"; g.fillText("No. 9", X(DOOR_X), Y(2.92) + 32);
+      g.fillStyle = "#2f5d4a"; g.fillRect(X(DOOR_X) - 58, Y(2.97), 116, 38); // house sign, above the awning (its back edge meets the wall 2.6 m up)
+      g.fillStyle = "#f1ede2"; g.font = "bold 27px system-ui, sans-serif"; g.textAlign = "center"; g.fillText("No. 9", X(DOOR_X), Y(2.97) + 29);
     });
     const front = new THREE.Mesh(new THREE.PlaneGeometry(8, 3), std({ map: shop, roughness: 0.8 }));
     front.position.set(-1.5, 1.5, FRONT + 0.012); add(front);
     const awning = new THREE.Group(), cloth = std({ color: 0x2f5d4a, roughness: 0.95 });
     const roof = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.05, 1.05), cloth); roof.rotation.x = 0.28; roof.position.set(0, 0, 0.5);
     const valance = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.2, 0.02), cloth); valance.position.set(0, -0.24, 1.0);
-    awning.add(roof, valance); awning.position.set(DOOR_X, 2.55, FRONT); add(awning);
+    awning.add(roof, valance); awning.position.set(DOOR_X, 2.45, FRONT); add(awning);
     const step = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.08, 0.45), std({ color: 0xbdb7ab })); step.position.set(DOOR_X, 0.04, FRONT + 0.225); add(step);
     const lampMat = std({ color: 0xfff3d6, emissive: 0xffe2a8, emissiveIntensity: 0.5, roughness: 0.4 });
     for (const s of [-1, 1]) {
@@ -209,37 +251,76 @@
 
     // ---------- trees, bushes, flower beds ----------
     const leafMat = std({ map: leafTex, roughness: 0.95 }), barkMat = std({ map: barkTex, roughness: 1 });
-    const crown = merge([[blob(2, 1), null], [blob(2, 2), mat4(0.55, 0.22, 0.2, 0, 0.72)], [blob(2, 3), mat4(-0.5, 0.12, -0.3, 0, 0.7)],
-      [blob(2, 4), mat4(0.1, 0.45, -0.45, 0, 0.62)], [blob(2, 5), mat4(-0.22, -0.2, 0.5, 0, 0.66)]]);
-    const firs = merge([[new THREE.ConeGeometry(1, 1.0, 16, 2), mat4(0, 0.5, 0)], [new THREE.ConeGeometry(0.82, 0.9, 16, 2), mat4(0, 1.0, 0)],
-      [new THREE.ConeGeometry(0.62, 0.8, 16, 2), mat4(0, 1.47, 0)], [new THREE.ConeGeometry(0.4, 0.75, 16, 2), mat4(0, 1.9, 0)]]); // a fir: four tiers, 2.27 tall
-    { // ragged tiers: the branch tips stick out unevenly round each tier
-      const p = firs.attributes.position;
-      for (let i = 0; i < p.count; i++) {
-        const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 1 + 0.13 * Math.sin(7 * Math.atan2(z, x) + 9 * y) + 0.06 * Math.sin(13 * Math.atan2(z, x));
-        p.setXYZ(i, x * k, y, z * k);
+    const q = this.rng(77); // the trees' and bushes' shapes (their own random numbers: the rest of the scene stays as it was)
+    // foliage with its light baked in (see canopy), and the see-through leaf sprays round its edges
+    const foliage = std({ map: leafTex, roughness: 0.95, vertexColors: true });
+    const sprayTex = this.canvas(128, 128, (g) => { // a cluster of leaves on twigs, on a clear background
+      g.strokeStyle = "#5b4630"; g.lineWidth = 2;
+      for (let k = 0; k < 5; k++) { const a = q() * 6.28; g.beginPath(); g.moveTo(64, 64); g.lineTo(64 + 44 * Math.cos(a), 64 + 44 * Math.sin(a)); g.stroke(); }
+      for (let i = 0; i < 80; i++) {
+        const a = q() * 6.28, d = 10 + Math.sqrt(q()) * 46, t = q();
+        g.save(); g.translate(64 + d * Math.cos(a), 64 + d * Math.sin(a)); g.rotate(a + (q() - 0.5) * 1.4);
+        g.fillStyle = t < 0.35 ? "#5d8a3f" : t < 0.8 ? "#7da55a" : "#a3c472";
+        g.beginPath(); g.ellipse(0, 0, 8 + q() * 4, 3.5 + q() * 1.5, 0, 0, 7); g.fill();
+        g.strokeStyle = "rgba(35,60,20,0.45)"; g.lineWidth = 1; g.beginPath(); g.moveTo(-7, 0); g.lineTo(7, 0); g.stroke();
+        g.restore();
       }
-    }
-    const trunk = new THREE.CylinderGeometry(0.1, 0.17, 1, 8).translate(0, 0.5, 0);
+    });
+    const sprayMat = std({ map: sprayTex, roughness: 0.95, vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide });
+    // (lit alike from both sides: a double-sided material otherwise turns the normals round on a card's back face,
+    // and every card seen from behind goes dark)
+    sprayMat.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace("#include <normal_fragment_begin>", THREE.ShaderChunk.normal_fragment_begin.replace("gl_FrontFacing ? 1.0 : - 1.0", "1.0")); };
+    // a round crown: a dozen clumps round a core, about 1.15 across its radius, and leaf sprays round its edge
+    const crown = canopy(clumps(q, 15, 0.55, [0.42, 0.56], 0.75, -0.85), 1.1);
+    const crownSpray = sprays(q, 60, 1.02, 0.36, -0.6);
+    // a fir: seven tiers, 2.27 tall, each a cone whose rim breaks into drooping branch tips; dark deep in under each
+    // tier (where the tier above shades it) and on its underside, lighter toward the top of the tree
+    const FIR = [[1, 0.8, 0.4], [0.88, 0.72, 0.76], [0.76, 0.66, 1.09], [0.62, 0.6, 1.39], [0.48, 0.55, 1.66], [0.33, 0.48, 1.9], [0.18, 0.4, 2.07]];
+    const firs = merge(FIR.map(([rad, h, y0], j) => {
+      const g = new THREE.ConeGeometry(rad, h, 28, 3), p = g.attributes.position, n = g.attributes.normal, col = [], sd = q() * 6.28;
+      for (let i = 0; i < p.count; i++) {
+        let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+        const u = Math.min(1, Math.max(0, (h / 2 - y) / h)), a = Math.atan2(z, x);
+        const k = 1 + u * u * (0.24 * Math.sin(8 * a + sd) + 0.1 * Math.sin(19 * a + 2 * sd));
+        x *= k; z *= k; y -= 0.14 * rad * u * u * (1 + 0.5 * Math.sin(8 * a + sd));
+        p.setXYZ(i, x, y, z);
+        const b = (0.42 + 0.58 * Math.pow(u, 0.7)) * (n.getY(i) < -0.5 ? 0.5 : 1) * (0.82 + (0.18 * j) / 6);
+        col.push(b * 0.9, b, b * 0.93);
+      }
+      g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+      return [g, mat4(0, y0, 0, q() * 6.28)];
+    }));
+    // a trunk with three limbs forking up into the crown (from below, the crown sits on branches, not a pole)
+    const limb = (a, b, r0, r1) => {
+      const A = new V(...a), B = new V(...b), g = new THREE.CylinderGeometry(r1, r0, A.distanceTo(B), 6).translate(0, A.distanceTo(B) / 2, 0);
+      return [g, new THREE.Matrix4().compose(A, new THREE.Quaternion().setFromUnitVectors(new V(0, 1, 0), B.clone().sub(A).normalize()), new V(1, 1, 1))];
+    };
+    const trunk = merge([[new THREE.CylinderGeometry(0.1, 0.17, 1, 8).translate(0, 0.5, 0), null],
+      limb([0, 0.55, 0], [0.42, 1.0, 0.12], 0.07, 0.03), limb([0, 0.62, 0], [-0.3, 1.02, 0.3], 0.065, 0.03),
+      limb([0, 0.7, 0], [-0.12, 1.05, -0.4], 0.06, 0.03)]);
+    const firTrunk = new THREE.CylinderGeometry(0.1, 0.17, 1, 8).translate(0, 0.5, 0);
     // [x, z, round or fir, height, crown radius]
     const TREES = [[5.6, -5.2, "r", 5.6, 2.2], [8.2, 1.2, "r", 4.6, 1.8], [-8.2, 1.4, "r", 5.2, 2.0], [4.9, 8.0, "f", 6.5, 1.6],
       [-7.2, 9.6, "r", 6.2, 2.4], [10.8, -9.0, "f", 8.0, 2.0], [-9.6, -6.6, "r", 6.6, 2.4], [-1.9, 11.0, "f", 5.4, 1.4],
       [9.2, 10.0, "r", 5.0, 2.0], [13.0, 4.2, "f", 7.0, 1.8], [-12.8, 5.4, "r", 6.0, 2.3], [-12.4, -12.0, "f", 9.0, 2.2]];
-    const trunks = [], crowns = [], crownCols = [], firMs = [], firCols = [];
+    const trunks = [], firTrunks = [], crowns = [], crownCols = [], firMs = [], firCols = [];
     for (const [x, z, kind, h, cr] of TREES) {
       const ry = r() * 6.28;
       if (kind === "r") {
         trunks.push(mat4(x, 0, z, ry, 0.8 + cr * 0.15, h - 0.9 * cr, 0.8 + cr * 0.15));
         crowns.push(mat4(x, h - 0.85 * cr, z, ry, cr, 0.85 * cr, cr)); crownCols.push(C(pick(["#ffffff", "#e6f0c8", "#cfe0b2", "#bcd2a0"])));
       } else {
-        trunks.push(mat4(x, 0, z, ry, 0.9, 0.9, 0.9));
-        firMs.push(mat4(x, 0.5, z, ry, cr, (h - 0.5) / 2.27, cr)); firCols.push(C(pick(["#9fb894", "#8ba684", "#a8bf98"])));
+        firTrunks.push(mat4(x, 0, z, ry, 0.9, 0.9, 0.9));
+        firMs.push(mat4(x, 0.5, z, ry, cr, (h - 0.5) / 2.27, cr)); firCols.push(C(pick(["#86a67f", "#789a74", "#8fae86"])));
       }
       shadows.push([x + 0.4, z + 0.3, cr * 1.05, cr * 1.05]);
     }
-    add(many(trunk, barkMat, trunks), many(crown, leafMat, crowns, crownCols), many(firs, leafMat, firMs, firCols));
+    add(many(trunk, barkMat, trunks), many(firTrunk, barkMat, firTrunks), many(crown, foliage, crowns, crownCols),
+      many(crownSpray, sprayMat, crowns, crownCols), many(firs, foliage, firMs, firCols));
 
-    const bushGeo = merge([[blob(1, 7), null], [blob(1, 8), mat4(0.45, -0.1, 0.1, 0, 0.7)], [blob(1, 9), mat4(-0.4, -0.12, -0.1, 0, 0.65)]]);
+    // a bush: clumps round a low, wide core, with a few leaf sprays
+    const bushGeo = canopy(clumps(q, 8, 0.5, [0.38, 0.5], 0.7, -0.2, 0.85), 1, 0.5, 0.4);
+    const bushSpray = sprays(q, 24, 0.95, 0.3, -0.1, 0.85);
     // [x, z, size]
     const BUSHES = [[-2.6, -1.95, 0.32], [-1.3, -1.95, 0.3], [0.4, -1.95, 0.34], [1.95, -1.95, 0.3],
       [2.95, -1.85, 0.5], [-6.0, -1.9, 0.6], [-6.3, -3.6, 0.55], [3.1, -5.0, 0.6], [5.7, -1.7, 0.45],
@@ -250,13 +331,14 @@
       bushMs.push(mat4(x, s * 0.5, z, r() * 6.28, s, s * 0.8, s)); bushCols.push(C(pick(["#c3d6a6", "#aec795", "#d4e2b8", "#9fbb8a"])));
       if (s > 0.4) shadows.push([x, z, s * 1.3, s * 1.3]);
     }
-    // topiary balls in planters either side of the door
-    const planterMat = std({ color: 0x4a4f55, roughness: 0.7 });
+    // topiary balls in planters either side of the door (clipped: smooth, no sprays)
+    const planterMat = std({ color: 0x4a4f55, roughness: 0.7 }), topiary = [];
     for (const x of [DOOR_X - 0.98, DOOR_X + 0.98]) {
       const p = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.5, 0.55), planterMat); p.position.set(x, 0.25, FRONT + 0.36); add(p);
-      bushMs.push(mat4(x, 0.5 + 0.28, FRONT + 0.36, r() * 6.28, 0.3)); bushCols.push(C("#9fbb8a"));
+      topiary.push(mat4(x, 0.5 + 0.28, FRONT + 0.36, r() * 6.28, 0.3));
     }
-    add(many(bushGeo, leafMat, bushMs, bushCols));
+    add(many(bushGeo, foliage, bushMs, bushCols), many(bushSpray, sprayMat, bushMs, bushCols),
+      many(canopy([[blob(2, 13, 0.05), null]], 1, 0.3, 0.55), foliage, topiary, topiary.map(() => C("#9fbb8a"))));
 
     // flower beds: along the front wall, and a round one out on the lawn
     const BX = [-3.05, 2.4]; // the long bed, from beside the door to the building's corner
@@ -282,7 +364,7 @@
     const mounds = [[BED[0], BED[1], 0.42]]; // a shrub in the middle of the round bed, low leafy mounds in the long one
     for (let x = BX[0] + 0.3; x < BX[1] - 0.2; x += 0.62) mounds.push([x + r() * 0.2, FRONT + 0.3, 0.16 + r() * 0.06]);
     for (let k = 0; k < 7; k++) { const a = (k / 7) * 6.28 + r() * 0.4; mounds.push([BED[0] + 0.72 * Math.cos(a), BED[1] + 0.72 * Math.sin(a), 0.14 + r() * 0.05]); }
-    add(many(bushGeo, leafMat, mounds.map(([x, z, s]) => mat4(x, 0.07 + s * 0.4, z, r() * 6.28, s, s * 0.7, s)), mounds.map(() => C("#b8cf9c"))));
+    add(many(bushGeo, foliage, mounds.map(([x, z, s]) => mat4(x, 0.07 + s * 0.4, z, r() * 6.28, s, s * 0.7, s)), mounds.map(() => C("#b8cf9c"))));
 
     // ---------- life on the high-rise: balconies with pots, air-conditioners, window boxes ----------
     const slabs = [], pots = [], plants = [], plantCols = [], acs = [], boxes = [], boxFol = [], boxFl = [], boxFlCols = [];
@@ -290,9 +372,13 @@
       const u = r(), y = 3 * n;
       if (u < 0.17) { // a balcony: a slab with a glass railing, and a pot plant or two
         slabs.push(mat4(wx, y + 0.13, FRONT));
-        const np = 1 + Math.floor(r() * 2.6);
+        // each pot in its own share of the slab's width, its plant (radius up to 0.25 s, lumps and all) clear of the
+        // wall, the glass and the next pot; the glass's inner faces are at x = ±0.83 and z = FRONT + 0.83
+        const np = 1 + Math.floor(r() * 2.6), slot = 1.6 / np;
         for (let k = 0; k < np; k++) {
-          const px = wx - 0.6 + r() * 1.2, pz = FRONT + 0.45 + r() * 0.25, s = 0.7 + r() * 0.7;
+          const s = Math.min(0.7 + r() * 0.5, (slot / 2 - 0.03) / 0.25), m = 0.25 * s + 0.03;
+          const px = wx - 0.8 + slot * (k + 0.5) + (r() - 0.5) * Math.max(0, slot - 2 * m);
+          const pz = FRONT + m + r() * Math.max(0, 0.8 - 2 * m);
           pots.push(mat4(px, y + 0.25, pz, 0, s, s, s));
           plants.push(mat4(px, y + 0.25 + 0.24 * s + 0.14 * s, pz, r() * 6.28, 0.2 * s, 0.24 * s, 0.2 * s)); plantCols.push(C(pick(["#d4e2b8", "#b8cf9c", "#9fbb8a"])));
         }
@@ -388,6 +474,9 @@
       [-18, -20, 12, 30, 10, 0xc3cdb5], [7, -22, 10, 40, 12, 0xd6cfc4], [20, -17, 12, 24, 10, 0xc98d78], [-6, -38, 14, 55, 14, 0xbfc7d2],
       [31, -34, 12, 35, 12, 0xe7dcc6], [-31, -28, 12, 20, 12, 0xd9c39d], [-30, -6, 10, 16, 10, 0xb9c8d6], [-33, 7, 10, 11, 10, 0xd5a48a],
       [30, -4, 10, 18, 12, 0xe7dcc6], [33, 7, 10, 10, 10, 0xc3cdb5]];
+    // whole floors (3 m each, a quarter of the tile, which starts at the ground): the roof then meets the top of a
+    // floor, not the middle of a row of windows
+    for (const c of CITY) c[3] = 3 * Math.round(c[3] / 3);
     S.blocks = [[-1.5, -5.2, 8, 90, 6], ...CITY]; // footprints and heights, for the birds to fly round
     for (const [x, z, w, h, d, tint] of CITY) {
       const wall = (walls[tint] ||= std({ map: wallTex, color: tint }));
@@ -401,7 +490,8 @@
       if (z > STREET - 1 && z < STREET + 12) continue; // not on the road
       lineMs.push(mat4(x, 1.5 + s * 0.85, z, r() * 6.28, s, s * 0.9, s)); lineCols.push(C(pick(["#9fb894", "#8fa985", "#b1c79f"])));
     }
-    add(many(blob(1, 21, 0.18), leafMat, lineMs, lineCols)); // (one plain lump each: they are far off in the haze)
+    // (a few coarse clumps each, lit as the garden's trees are: they are far off in the haze)
+    add(many(canopy(clumps(this.rng(78), 7, 0.5, [0.45, 0.6], 0.75, -0.7, 1, 1), 1.1), foliage, lineMs, lineCols));
     // hills: two rings of low, lumpy domes beyond the end of the lawn, their feet hazed to the horizon's colour,
     // with darker patches of woodland
     const hillGeo = (top, seed) => {

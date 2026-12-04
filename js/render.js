@@ -31,6 +31,7 @@ FC.Renderer = class {
     this.horizon = new THREE.Color(0xdbe8f2);
     scene.background = this.horizon.clone();
     scene.fog = new THREE.Fog(this.horizon, 14, 75); // distant buildings fade into haze
+    this.bgObjs = []; // the backdrop (garden, buildings, pole, mat...): hidden together by setBackground
 
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.02, 600);
     this.orbit = { theta: 0.95, phi: 1.32, dist: 1.6, target: new THREE.Vector3(0, 1, 0) };
@@ -193,10 +194,12 @@ FC.Renderer = class {
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     this.scene.add(ground);
+    this.bgObjs.push(ground);
     const grid = new THREE.GridHelper(10, 40, 0xffffff, 0xffffff);
     grid.material.transparent = true; grid.material.opacity = 0.12; grid.material.depthWrite = false;
     grid.position.y = 0.001;
     this.scene.add(grid);
+    this.bgObjs.push(grid);
 
     // Landing mat under the drop point: a padded disc with target rings (decoration; the ground is y = 0).
     const matTex = this.canvas(256, 256, (g, w, h) => {
@@ -285,6 +288,7 @@ FC.Renderer = class {
     building.position.set(-1.5, 45, -5.2);
     building.receiveShadow = true;
     this.scene.add(building);
+    this.bgObjs.push(building);
     // Everything else round about: garden, street, neighbours, hills, clouds, birds (js/scenery.js).
     if (this.buildScenery) this.buildScenery();
   }
@@ -339,7 +343,7 @@ FC.Renderer = class {
   // screen point the head turns to, or null), groom / knead / yawn (menu idle moments), flail (paws paddling while
   // falling), question (the tail held up in a question mark: curious). Frightened, the tail puffs up.
   setMood(m) { if (!this.fx) this.setupExpressions(); Object.assign(this.mood, m); }
-  // A landing reaction: "perfect" (a sparkle burst and a proud tail), "splat" (dizzy stars round the head), or null (clear).
+  // A landing reaction: "perfect" (a sparkle burst and a proud tail), "splat" (dizzy fish round the head), or null (clear).
   react(kind) {
     if (!this.fx) this.setupExpressions();
     const r = this.fx;
@@ -366,12 +370,24 @@ FC.Renderer = class {
     this.mood = { fear: 0, alive: true, sway: false, sleep: 0, curl: 0, look: null, groom: false, knead: false, yawn: false, flail: false, question: false };
     this.anim = { t: 0, fear: 0, sleep: 0, sway: 0, proud: 0, blinkT: 9, nextBlink: 1.5, ears: [{ t: 9, next: 2.5 }, { t: 9, next: 4.2 }],
       lookY: 0, lookP: 0, groom: 0, knead: 0, yawn: 0, flail: 0, quest: 0, puff: 0, pet: 0, pant: 0, breathPh: 0, breathA: 0.01 };
-    // A soft four-pointed star (sparkles and dizzy stars) and a "z" (the nap), drawn once.
+    // A soft four-pointed star (the sparkles), a little fish (seen after a splat), and a "z" (the nap), drawn once.
     const star = this.canvas(64, 64, (g) => {
       g.translate(32, 32); g.fillStyle = "#fff3b0"; g.shadowColor = "#ffd24a"; g.shadowBlur = 10;
       g.beginPath();
       for (let k = 0; k < 8; k++) { const r = k % 2 ? 7 : 26, a = (k * Math.PI) / 4 - Math.PI / 2; g.lineTo(r * Math.cos(a), r * Math.sin(a)); }
       g.closePath(); g.fill();
+    });
+    const fish = this.canvas(64, 64, (g) => { // white, nose to the right: each sprite tints it its own colour
+      g.lineJoin = "round"; g.lineWidth = 3; g.strokeStyle = "rgba(20,24,30,0.8)";
+      g.fillStyle = "#ffffff";
+      g.beginPath(); g.moveTo(20, 32); g.lineTo(5, 19); g.quadraticCurveTo(10, 32, 5, 45); g.closePath(); g.fill(); g.stroke(); // tail
+      g.beginPath(); g.moveTo(30, 22); g.quadraticCurveTo(36, 12, 44, 21); g.closePath(); g.fill(); g.stroke(); // top fin
+      const gr = g.createLinearGradient(0, 20, 0, 44); gr.addColorStop(0, "#ffffff"); gr.addColorStop(1, "#c4c4c4");
+      g.fillStyle = gr; g.beginPath(); g.ellipse(36, 32, 22, 12.5, 0, 0, 7); g.fill(); g.stroke(); // body
+      g.strokeStyle = "rgba(20,24,30,0.45)"; g.lineWidth = 2;
+      g.beginPath(); g.arc(44, 32, 8, -1.1, 1.1); g.stroke(); // gill
+      g.fillStyle = "#14181e"; g.beginPath(); g.arc(50, 29, 3.2, 0, 7); g.fill(); // eye
+      g.fillStyle = "#ffffff"; g.beginPath(); g.arc(51, 28, 1.1, 0, 7); g.fill();
     });
     const zee = this.canvas(64, 64, (g) => {
       g.font = "bold 52px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
@@ -395,7 +411,7 @@ FC.Renderer = class {
       opacity: 0, depthWrite: false })); // gold, not additive: additive washes out to white against the bright sky
     sparks.frustumCulled = false; sparks.visible = false; this.scene.add(sparks);
     this.fx = { kind: null, t: 0, proud: false, fresh: false, sparks, sparkV: Array.from({ length: N }, () => new THREE.Vector3()),
-      origin: new THREE.Vector3(), dizzy: [0, 1, 2].map(() => sprite(star, 0.06, 0xffc83a)), zees: [0, 1, 2].map(() => sprite(zee, 0.05)),
+      origin: new THREE.Vector3(), dizzy: [0xff9a3a, 0x6db8f2, 0xb8e070].map((c) => sprite(fish, 0.075, c)), zees: [0, 1, 2].map(() => sprite(zee, 0.05)),
       hearts: [0, 1, 2].map(() => sprite(heart, 0.04)), petT: 9 };
   }
   updateExpressions(dt) {
@@ -509,7 +525,7 @@ FC.Renderer = class {
         }
       }
     }
-    // Reactions: sparkles thrown up and out from the cat, falling back as they fade; dizzy stars circling its head.
+    // Reactions: sparkles thrown up and out from the cat, falling back as they fade; fish swimming round its head.
     fx.t += dt;
     const head = this.cat && this.cat.face ? this.cat.face.head.getWorldPosition(new THREE.Vector3()) : this.catPos;
     if (fx.fresh) { fx.origin.copy(this.catPos); fx.fresh = false; }
@@ -526,10 +542,16 @@ FC.Renderer = class {
     fx.dizzy.forEach((sp, i) => {
       sp.visible = dOn;
       if (!dOn) return;
-      const ang = fx.t * 5 + (i * 2 * Math.PI) / 3;
-      sp.position.set(head.x + 0.07 * Math.cos(ang), head.y + 0.09 + 0.012 * Math.sin(ang * 2), head.z + 0.07 * Math.sin(ang));
+      const at = (a) => new THREE.Vector3(head.x + 0.075 * Math.cos(a), head.y + 0.09 + 0.012 * Math.sin(a * 2), head.z + 0.075 * Math.sin(a));
+      const ang = fx.t * 4 + (i * 2 * Math.PI) / 3;
+      sp.position.copy(at(ang));
       sp.material.opacity = Math.min(1, fx.t * 5) * Math.min(1, (3 - fx.t) * 2);
-      sp.material.rotation = fx.t * 4;
+      // nose first along the circle as it looks on screen (flipped, not upside down, when swimming leftward),
+      // with a swish of the tail
+      const a = sp.position.clone().project(this.camera), b = at(ang + 0.05).project(this.camera);
+      const dx = (b.x - a.x) * this.camera.aspect, dy = b.y - a.y, right = dx >= 0;
+      sp.scale.set(right ? 0.075 : -0.075, 0.075, 1);
+      sp.material.rotation = Math.atan2(dy, dx) - (right ? 0 : Math.PI) + 0.18 * Math.sin(fx.t * 16 + i * 2);
     });
     // Petted: three little hearts float up from the head in turn.
     fx.hearts.forEach((sp, i) => {
@@ -607,9 +629,10 @@ FC.Renderer = class {
       this.scene.add(box);
     }
     this.cabin.visible = visible;
-    if (this.pole) this.pole.visible = !visible; // the outdoor height pole would stand inside the cabin
-    if (this.pad) this.pad.visible = !visible;
-    if (this.scenery) this.scenery.near.visible = !visible; // grass tufts would poke up through the cabin floor
+    const out = !visible && this.bgOn !== false; // (and none of them with the background off)
+    if (this.pole) this.pole.visible = out; // the outdoor height pole would stand inside the cabin
+    if (this.pad) this.pad.visible = out;
+    if (this.scenery) this.scenery.near.visible = out; // grass tufts would poke up through the cabin floor
     this.cabin.position.set(0, centerY, 0);
   }
 
@@ -1377,6 +1400,28 @@ FC.Renderer = class {
     this.updateCat(shape, R, pos, this.twin);
     this.setTag(this.twin.tag, labels[1], pos);
     this.setTag(this.mainTag, labels[0], mainPos);
+  }
+
+  // ---------- background on or off: off, the whole backdrop (garden, buildings, sky, height pole, mat) gives way to
+  // a plain grey studio, a floor that fades into the backdrop with distance, so there is nothing but the cat (and
+  // its shadow, which still shows where the ground is) to look at ----------
+  setBackground(on) {
+    on = on !== false;
+    if (on === this.bgOn) return;
+    this.bgOn = on;
+    if (!this.studio) {
+      this.studioColor = new THREE.Color(0xe4e7eb);
+      this.studio = new THREE.Mesh(new THREE.CircleGeometry(200, 64), new THREE.MeshStandardMaterial({ color: 0x8e969f, roughness: 1 }));
+      this.studio.rotation.x = -Math.PI / 2; this.studio.position.y = -0.002; this.studio.receiveShadow = true;
+      this.scene.add(this.studio);
+    }
+    const all = [...this.bgObjs, this.pole, this.pad, this.sky, this.scenery && this.scenery.near, this.scenery && this.scenery.world];
+    for (const o of all) if (o) o.visible = on;
+    this.studio.visible = !on;
+    const fog = this.scene.fog;
+    if (on) { fog.color.copy(this.horizon); fog.near = 14; fog.far = 75; this.scene.background = this.horizon.clone(); }
+    else { fog.color.copy(this.studioColor); fog.near = 4; fog.far = 30; this.scene.background = this.studioColor.clone(); }
+    if (this.cabin && this.cabin.visible) this.setCabin(true, this.cabin.position.y);
   }
 
   // ---------- centre of mass: the classic black-and-white quartered ball, drawn through the body, with a
