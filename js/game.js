@@ -1398,9 +1398,10 @@
     const pL = plots.pairL || pair, S = plots.samples, maxL = Math.max(1e-6, ...S.map((p) => Math.max(Math.abs(p[pL][0]), Math.abs(p[pL][1]))));
     const x = col(0);
     const info = [0, 1].map((i) => {
-      let m = 0, L = 0, I = 0, Ia = 0; const c = [0, 0, 0];
+      let m = 0, L = 0, I = 0, Ia = 0, mt = 0; const c = [0, 0, 0], ct = [0, 0, 0];
       for (const b of st.bodies) if (inPart(b, i)) {
         m += b.m; L += b.L[ax]; for (let k = 0; k < 3; k++) c[k] += b.m * b.r[k];
+        if (!/leg/.test(b.part || "") && b.part !== "tail") { mt += b.m; for (let k = 0; k < 3; k++) ct[k] += b.m * b.r[k]; } // its torso
         I += (b.IC ? b.IC[0] : 0) + b.m * (b.r[1] * b.r[1] + b.r[2] * b.r[2]); // about the long axis through the centre of mass
         Ia += ax === 0 ? 0 : (b.IC ? b.IC[4] : 0) + b.m * (b.r[0] * b.r[0] + b.r[2] * b.r[2]); // about ŷ, when that is the plotted axis
       }
@@ -1411,18 +1412,25 @@
       if (Math.abs(w) > 1) markHold.wSign[i] = w >= 0 ? 1 : -1;
       markHold.w[i] = Math.max(Math.abs(w), markHold.w[i] * fade);
       const cm = v.scale(c, 1 / Math.max(m, 1e-9));
-      return { m, I, cm, L, w, color: plots.C[i === 0 ? "front" : pair === "fb" ? "back" : pair === "bt" ? "tail" : "legs"] };
+      // where its momentum arrow starts: the centre of mass of the part's torso, so the arrow starts inside the body
+      // (the whole part's centre of mass can fall outside it: the back half's hind legs and tail pull it down and
+      // back, out of the rump); a part with no torso (the legs, the tail) uses its own centre of mass
+      const anchor = mt > 0 ? v.scale(ct, 1 / mt) : cm;
+      return { m, I, cm, anchor, L, w, color: plots.C[i === 0 ? "front" : pair === "fb" ? "back" : pair === "bt" ? "tail" : "legs"] };
     });
     // per-part angular velocity: a curved arrow around the plotted axis at each part (along the long axis it sits
-    // a little beyond the part's middle, clear of the inertia ring), turning the way the part turns
+    // a little beyond the part's middle, clear of the inertia ring), turning the way the part turns. Each keeps its
+    // own side, the first part's toward the head and the second's toward the tail: body and legs (or body and tail)
+    // both have their centres of mass close to the cat's, so choosing the side by where that centre sat made the
+    // two rings jump from side to side as it crossed the middle.
     const spins = info.map((p, i) => {
-      const along = ax === 0 ? v.add(game.pos, v.scale(x, p.cm[0] + 0.12 * (p.cm[0] >= 0 ? 1 : -1))) : v.add(game.pos, mv(R, p.cm));
+      const along = ax === 0 ? v.add(game.pos, v.scale(x, (i === 0 ? 1 : -1) * (Math.abs(p.cm[0]) + 0.12))) : v.add(game.pos, mv(R, p.cm));
       return { center: along, axis: v.scale(col(ax), markHold.wSign[i]), strength: markHold.w[i] / 60, color: p.color,
         name: `ω ${(pair === "fb" ? ["front", "back"] : pair === "bt" ? ["body", "tail"] : ["body", legW])[i]} ${Math.round(p.w)}°/s` };
     });
-    // momentum arrows along ±x̂ at each part's centre of mass, labelled with the part's L right now (10⁻³ kg·m²/s,
+    // momentum arrows along ±x̂ from inside each part's torso (see anchor above), labelled with the part's L right now (10⁻³ kg·m²/s,
     // signed, like the plot); none at all once the (held, fading) value would read 0.0, so a still cat shows no arrows
-    const parts = momentumArrows ? [] : info.map((p, i) => ({ pos: v.add(game.pos, mv(R, p.cm)), dir: v.scale(col(ax), markHold.sign[i]),
+    const parts = momentumArrows ? [] : info.map((p, i) => ({ pos: v.add(game.pos, mv(R, p.anchor)), dir: v.scale(col(ax), markHold.sign[i]),
       size: markHold.L[i] < 5e-5 ? 0 : markHold.L[i] / maxL, color: p.color, name: `${names[i]} ${(Math.abs(p.L) < 5e-5 ? 0 : p.L * 1e3).toFixed(1)}` }));
     // inertia rings: a thin ring round the long axis (the axis each I is taken about, drawn dashed), level with each
     // part, labelled with its I. All the same size (10 cm): the ring shows which axis and which part, the label how
