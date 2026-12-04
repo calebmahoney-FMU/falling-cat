@@ -794,7 +794,7 @@ FC.Renderer = class {
   // m = null hides them, or (world frame, metres; colours match the plot lines):
   //   { com, up (body's back, unit), tilt (deg),               → dashed "straight up", arrow along the back, arc "Tilt 135°"
   //     axis (unit) | null, speed (deg/s),                      → dashed turning axis with a curved arrow "turning 540°/s"
-  //     parts: [{ pos, dir (unit, ±long axis), size 0..1, color, name }] → momentum arrows along the body }
+  //     parts: [{ pos, dir (unit, ±long axis), size 0..1 (0: none), color, name }] → momentum arrows along the body }
   // Drawn as thick tubes (WebGL lines are only 1 px wide) on top of the body (depthTest off).
   setMarkers(m) {
     const mk = this.mk || (this.mk = this.buildMarkers());
@@ -849,10 +849,12 @@ FC.Renderer = class {
       label(lab, q.name, q.color);
     });
     for (let i = (m.inertia || []).length; i < mk.I.length; i++) mk.I[i].visible = mk.Ilabels[i].visible = false;
-    // Angular momentum: one arrow along the body for each of the plot's two parts (a short stub when ~0)
+    // Angular momentum: one arrow along the body for each of the plot's two parts, as long as the part has some
+    // (size 0, as when the cat holds its shape: no arrow and no label)
     m.parts.forEach((p, i) => {
-      const a = mk.L[i], len = 0.05 + 0.22 * Math.min(1, p.size), dir = V(p.dir).normalize();
-      a.visible = mk.Llabels[i].visible = true;
+      const a = mk.L[i], len = 0.04 + 0.23 * Math.min(1, p.size), dir = V(p.dir).normalize();
+      a.visible = mk.Llabels[i].visible = p.size >= 0.03;
+      if (!a.visible) return;
       a.userData.paint(p.color); a.userData.setLength(len);
       a.position.copy(V(p.pos)); a.quaternion.setFromUnitVectors(Y, dir);
       mk.Llabels[i].position.copy(V(p.pos)).addScaledVector(dir, len + 0.05);

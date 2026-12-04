@@ -1349,9 +1349,10 @@
       return { center: along, axis: v.scale(col(ax), markHold.wSign[i]), strength: markHold.w[i] / 60, color: p.color,
         name: `ω ${(pair === "fb" ? ["front", "back"] : pair === "bt" ? ["body", "tail"] : ["body", legW])[i]} ${Math.round(p.w)}°/s` };
     });
-    // momentum arrows along ±x̂ at each part's centre of mass
+    // momentum arrows along ±x̂ at each part's centre of mass, labelled with the part's L right now (10⁻³ kg·m²/s,
+    // signed, like the plot); none at all once the (held, fading) value would read 0.0, so a still cat shows no arrows
     const parts = momentumArrows ? [] : info.map((p, i) => ({ pos: v.add(game.pos, mv(R, p.cm)), dir: v.scale(col(ax), markHold.sign[i]),
-      size: markHold.L[i] / maxL, color: p.color, name: names[i] }));
+      size: markHold.L[i] < 5e-5 ? 0 : markHold.L[i] / maxL, color: p.color, name: `${names[i]} ${(Math.abs(p.L) < 5e-5 ? 0 : p.L * 1e3).toFixed(1)}` }));
     // inertia rings: a ring around the long axis, level with each part, of radius k = √(I/m) (the radius of
     // gyration: where the part's whole mass would sit to give the same I), labelled with I
     const inames = pair === "fb" ? ["front", "back"] : pair === "bt" ? ["body", "tail"] : ["body", legW];
