@@ -1354,7 +1354,7 @@
       size: markHold.L[i] / maxL, color: p.color, name: names[i] }));
     // inertia rings: a ring around the long axis, level with each part, of radius k = √(I/m) (the radius of
     // gyration: where the part's whole mass would sit to give the same I), labelled with I
-    const inames = pair === "fb" ? ["front", "back"] : ["body", legW];
+    const inames = pair === "fb" ? ["front", "back"] : pair === "bt" ? ["body", "tail"] : ["body", legW];
     const inertia = info.map((p, i) => ({ center: v.add(game.pos, v.scale(x, p.cm[0])), axis: x, k: Math.sqrt(p.I / Math.max(p.m, 1e-9)),
       color: p.color, name: `I ${inames[i]} ${(p.I * 1e3).toFixed(1)}` }));
     renderer.setMarkers({ com: game.pos, up: col(2), tilt, axis: markHold.axis ? mv(R, markHold.axis) : null, speed,
