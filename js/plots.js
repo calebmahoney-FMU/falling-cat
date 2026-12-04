@@ -11,8 +11,9 @@
 //                         and L = Iω holds for each part).
 //   Angular momentum L    the same two parts' angular momentum along the long axis, L⃗·x̂, and their
 //                         total, which stays at zero: the parts always mirror each other (conservation).
-//   The pair of parts is front half vs back half, or body vs legs, whichever is doing the work (in a
-//   mirror-symmetric bend and twist each half's legs cancel its own spin, so front and back are both ~0).
+//   The pair of parts is front half vs back half, body vs legs, or body vs tail: picked with the menu above the
+//   plots (kept between visits), or on Auto, whichever is doing the work (in a mirror-symmetric bend and twist each
+//   half's legs cancel its own spin, so front and back are both ~0). A lesson can fix it (focus.pair).
 //
 // Samples are pushed by the game each frame:
 //   { t, speed (deg/s, the reference frame), fb / bl / fbY / blY: [part, part] (kg·m²/s), total / totalY,
@@ -28,7 +29,10 @@ FC.Plots = class {
     const block = (key, title, unit, full) => `<div class="pl-block" data-k="${key}" title="${full}"><div class="pl-head">
       <span class="pl-title">${title} <span class="pl-unit">${unit}</span></span><div class="pl-legend"></div></div><canvas></canvas></div>`;
     const tip = " · Tap or click to show it on the body (any combination); point at it for a quick look";
-    container.innerHTML = `<button class="pl-all" type="button">Show all on body</button>` +
+    container.innerHTML = `<div class="pl-top"><select class="pl-pair" aria-label="Which two parts of the body to compare"
+        title="Which two parts of the body the plots compare. Auto: whichever pair is trading the most angular momentum">
+        <option value="auto">Auto</option><option value="fb">Front · back</option><option value="bl">Body · legs</option>
+        <option value="bt">Body · tail</option></select><button class="pl-all" type="button">Show all on body</button></div>` +
       block("I", `<i class="pl-sw" style="--c:#c3a6ff"></i>Moment of inertia <var class="vI">I</var>`, "10⁻³ kg·m²",
         "How hard each part is to spin about the body's long axis: mass far from the axis counts more" + tip) +
       block("speed", `<i class="pl-sw" style="--c:#79e3ff"></i>Angular velocity <var>ω</var>`, "°/s",
@@ -51,6 +55,15 @@ FC.Plots = class {
       b.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") { this.hover = null; this.mark(); } });
       b.addEventListener("click", () => { if (this.pinned.has(k)) this.pinned.delete(k); else this.pinned.add(k); this.mark(); });
     });
+    // which pair to compare: "auto" or a pair ("fb", "bl", "bt"), kept between visits
+    this.pairSel = container.querySelector(".pl-pair");
+    try { this.choice = localStorage.getItem("fallingcat.plotPair") || "auto"; } catch (e) { this.choice = "auto"; }
+    this.pairSel.value = this.choice;
+    this.pairSel.addEventListener("change", () => {
+      this.choice = this.pairSel.value;
+      try { localStorage.setItem("fallingcat.plotPair", this.choice); } catch (e) { /* private mode: not kept */ }
+      this.pairSel.blur();
+    });
     this.allBtn = container.querySelector(".pl-all");
     this.allBtn.addEventListener("click", () => {
       this.pinned = this.pinned.size === this.KEYS.length ? new Set() : new Set(this.KEYS);
@@ -70,6 +83,22 @@ FC.Plots = class {
 
   // Colours shared with the markers drawn on the body (js/render.js setMarkers).
   get C() { return { speed: "#79e3ff", front: "#f29a3a", back: "#5fb3f0", legs: "#7ee787", tail: "#d58cff", total: "#ffffff" }; }
+
+  // The pair menu: Auto names the pair it picked; Body · tail only on a cat with a tail; a lesson that fixes the
+  // pair shows it and locks the menu. Updated only when something changes.
+  syncPicker(hasTail, auto, fixed) {
+    const sel = this.pairSel, leg = this.legName || "legs", key = [hasTail, auto, fixed, leg, this.choice].join("|");
+    if (key === this.pickKey) return;
+    this.pickKey = key;
+    const nm = { fb: "Front · back", bl: `Body · ${leg}`, bt: "Body · tail" };
+    sel.options[0].textContent = `Auto (${nm[auto].toLowerCase()})`;
+    sel.options[2].textContent = nm.bl;
+    sel.options[3].hidden = sel.options[3].disabled = !hasTail;
+    sel.disabled = !!fixed;
+    sel.value = fixed || (this.choice === "bt" && !hasTail ? "auto" : this.choice);
+    sel.title = fixed ? "This lesson sets which two parts the plots compare"
+      : "Which two parts of the body the plots compare. Auto: whichever pair is trading the most angular momentum";
+  }
 
   // A chart's legend (rebuilt only when it changes): the two parts, and the total if asked for.
   legend(k, names, cols, total) {
@@ -98,9 +127,14 @@ FC.Plots = class {
     // A lesson can fix it (focus.pair) and measure the momentum about another body axis (focus.Laxis: 1 = ŷ, side to side).
     const size = (k) => S.reduce((a, p) => a + Math.abs(p[k][0]) + Math.abs(p[k][1]), 0);
     const F = this.focus || {};
-    // (the tail pair, when the samples have it and the tail is what's moving)
-    const bt = S[0].bt ? size("bt") : 0, auto = size("bl") > 1.5 * size("fb") ? "bl" : "fb";
-    const k = (this.pair = F.pair || (bt > 1.5 * size(auto) ? "bt" : auto)); // remembered for the markers on the body
+    // Auto: front vs back, unless body vs legs (or, on a cat with a tail, body vs tail) carries clearly more
+    // angular momentum over the window. The menu can hold one pair instead; a lesson's own pair wins over both.
+    const hasTail = S.some((p) => p.I.bt && p.I.bt[1] > 0);
+    const bt = hasTail ? size("bt") : 0, auto0 = size("bl") > 1.5 * size("fb") ? "bl" : "fb";
+    const auto = bt > 1.5 * size(auto0) ? "bt" : auto0;
+    const chosen = this.choice !== "auto" && (this.choice !== "bt" || hasTail) ? this.choice : null;
+    const k = (this.pair = F.pair || chosen || auto); // remembered for the markers on the body
+    this.syncPicker(hasTail, auto, F.pair);
     const kL = (this.pairL = F.Laxis === 1 ? k + "Y" : k), totalKey = F.Laxis === 1 ? "totalY" : "total";
     const names = k === "fb" ? ["front", "back"] : k === "bt" ? ["body", "tail"] : ["body", this.legName || "legs"];
     const cols = k === "fb" ? [C.front, C.back] : k === "bt" ? [C.front, C.tail] : [C.front, C.legs];

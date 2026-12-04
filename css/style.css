@@ -697,3 +697,13 @@ section.folded #controls, section.folded #neutral, section.folded #keys-hint, se
 /* the moment of inertia's I in a serif face (as on the physics page), so it has its top and bottom bars and
    can't be mistaken for a lower-case l (Georgia: a real italic with clear bars) */
 var.vI { font-family: Georgia, Cambria, "Noto Serif", "Times New Roman", serif; font-style: italic; }
+
+/* the pair menu above the plots ("Auto (front · back)", "Body · legs", ...), beside "Show all on body" */
+.pl-top { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; align-items: center; pointer-events: auto; }
+.pl-top .pl-all { align-self: auto; }
+.pl-pair { pointer-events: auto; margin: 0; padding: 3px 8px; font-size: 11px; border-radius: 999px; cursor: pointer;
+  background: rgba(18, 21, 28, 0.86); border: 1px solid var(--line); color: var(--text); width: auto; flex: 0 1 auto; max-width: 100%; }
+.pl-pair:hover { border-color: #4a566d; }
+.pl-pair:disabled { opacity: 0.7; cursor: default; }
+@media (min-width: 761px) { #plots .pl-top { justify-content: flex-start; } }
+@media (max-width: 760px) { .pl-pair { font-size: 10px; padding: 2px 6px; } }
