@@ -399,6 +399,12 @@ FC.Renderer = class {
     a.flail = ease(a.flail, m.flail ? 1 : 0, 0.2);
     a.quest = ease(a.quest, (m.question || fx.proud) && m.curl < 0.1 && !m.flail ? 1 : 0, 0.35);
     a.puff = ease(a.puff, m.fear >= 1 ? 1 : 0, m.fear >= 1 ? 0.12 : 0.9);
+    // Tail up in a question mark, the hook now and then swishes over from one side to the other (a smooth 0.8 s sweep).
+    if (!fx.swish) fx.swish = { from: 1, to: 1, t: 1, wait: 3 };
+    const sw = fx.swish;
+    if (a.quest > 0.5 && (sw.wait -= dt) <= 0) { sw.from = a.side ?? 1; sw.to = -sw.to; sw.t = 0; sw.wait = 3 + 4 * Math.random(); }
+    sw.t = Math.min(1, sw.t + dt / 0.8);
+    a.side = sw.from + (sw.to - sw.from) * sw.t * sw.t * (3 - 2 * sw.t);
     // Breathing: about 30 breaths a minute, slower asleep; panting (fast and deep) after a hard landing.
     a.pant *= Math.exp(-dt / 4);
     a.breathPh += dt * 2 * Math.PI * ((a.sleep > 0.5 ? 0.33 : 0.5) + 1.4 * a.pant);
@@ -459,6 +465,10 @@ FC.Renderer = class {
       w.attr.needsUpdate = true;
       // tail shape: puffed up (frightened), a question mark (curious), or at rest
       const tm = c.tailMorph;
+      if (tm && tm.questAt && a.quest > 0.003 && Math.abs(tm.side - a.side) > 0.003) { // the hook moved: rebuild its shape
+        const qs = tm.questAt(a.side);
+        tm.quest = qs.pos; tm.tipQuest = qs.tip; tm.side = a.side; tm.q = -1;
+      }
       if (tm && (Math.abs(tm.q - a.quest) > 0.003 || Math.abs(tm.p - a.puff) > 0.003)) {
         tm.q = a.quest; tm.p = a.puff;
         const arr = tm.attr.array;
@@ -1109,15 +1119,27 @@ FC.Renderer = class {
         for (let k = 0; k < 3; k++) puffPos[o + k] = c.getComponent(k) + 1.8 * (restPos[o + k] - c.getComponent(k));
       }
     }
-    const qCurve = new THREE.CatmullRomCurve3([[0, 0, 0], [-0.03, 0, 0.1], [-0.035, 0, 0.19], [-0.005, 0, 0.245], [0.03, 0, 0.23]]
-      .map((v) => new THREE.Vector3(...v).multiplyScalar(T.len / 0.29)));
-    const qGeom = new THREE.TubeGeometry(qCurve, TS, tr, RS), qp = qGeom.attributes.position;
-    for (let i = 0; i <= TS; i++) {
-      qCurve.getPointAt(i / TS, c);
-      for (let j = 0; j <= RS; j++) { const idx = i * (RS + 1) + j; q.fromBufferAttribute(qp, idx).sub(c).multiplyScalar(1 - 0.6 * (i / TS)).add(c); qp.setXYZ(idx, q.x, q.y, q.z); }
-    }
-    const questPos = qp.array.slice();
-    qGeom.dispose();
+    // The question mark's hook bends to one side: side s = +1 hooked over to the cat's left, -1 to its right,
+    // 0 straight up. The hook is an arc of fixed length turned through 2.3 s rad, so a swish from one side to the
+    // other passes smoothly through straight up. (Same base for every s, so the tube's rings turn smoothly too.)
+    const questAt = (s) => {
+      const pts = [[0, 0, 0], [-0.03, 0, 0.1], [-0.035, 0, 0.19]].map((v) => new THREE.Vector3(...v));
+      const th = 2.3 * s, Lh = 0.09, n = 3;
+      for (let k = 1; k <= n; k++) {
+        const ang = (th * (k - 0.5)) / n;
+        pts.push(pts[pts.length - 1].clone().add(new THREE.Vector3(0, Math.sin(ang), Math.cos(ang)).multiplyScalar(Lh / n)));
+      }
+      const qCurve = new THREE.CatmullRomCurve3(pts.map((v) => v.multiplyScalar(T.len / 0.29)));
+      const qGeom = new THREE.TubeGeometry(qCurve, TS, tr, RS), qp = qGeom.attributes.position, cc = new THREE.Vector3(), w = new THREE.Vector3();
+      for (let i = 0; i <= TS; i++) {
+        qCurve.getPointAt(i / TS, cc);
+        for (let j = 0; j <= RS; j++) { const idx = i * (RS + 1) + j; w.fromBufferAttribute(qp, idx).sub(cc).multiplyScalar(1 - 0.6 * (i / TS)).add(cc); qp.setXYZ(idx, w.x, w.y, w.z); }
+      }
+      const out = { pos: qp.array.slice(), tip: qCurve.getPointAt(1) };
+      qGeom.dispose();
+      return out;
+    };
+    const quest0 = questAt(1);
     // (the drawn tail sits in tailWag, which only the expressions move: a lazy sway, a proud flick; the physics' tail is tailG)
     const tailWag = new THREE.Group();
     tailWag.add(shadow(new THREE.Mesh(tailGeom, tailFur)));
@@ -1127,8 +1149,8 @@ FC.Renderer = class {
     tailG.add(tailWag);
     back.add(tailG);
     const tailRest = along(1, 0).normalize(); // the tail's line at rest (curled up asleep, it is turned round from this)
-    const tailMorph = { attr: tp, geom: tailGeom, rest: restPos, puff: puffPos, quest: questPos, tip, tipRest: tip.position.clone(),
-      tipQuest: qCurve.getPointAt(1), q: 0, p: 0 };
+    const tailMorph = { attr: tp, geom: tailGeom, rest: restPos, puff: puffPos, quest: quest0.pos, tip, tipRest: tip.position.clone(),
+      tipQuest: quest0.tip, questAt, side: 1, q: 0, p: 0 };
 
     // Legs: one cylinder per leg segment, re-oriented each frame, with paws
     // and (jointed legs) a ball at each knee/elbow.

@@ -70,7 +70,7 @@
     get(k, d) { try { const x = localStorage.getItem("fallingcat." + k); return x === null ? d : JSON.parse(x); } catch { return d; } },
     set(k, x) { try { localStorage.setItem("fallingcat." + k, JSON.stringify(x)); } catch {} },
   };
-  // Coats (menu swatches): looks only. "own" is each model's own coat; the others go on whichever cat is chosen.
+  // Coats (menu swatches): looks only. "own" is each model's own coat. Each model keeps its own choice.
   const COATS = [
     ["own", "Its own coat", null],
     ["ginger", "Ginger", { fur: "#e0883a", belly: "#f6f0e6", eyes: "#d9a21b" }],
@@ -84,9 +84,12 @@
     ["calico", "Calico", { fur: "#f4efe6", belly: "#f8f4ec", eyes: "#c9a227", patches: ["#d9792b", "#2a2522"] }],
     ["tortie", "Tortoiseshell", { fur: "#1e1917", belly: "#2b2420", eyes: "#d8a23a", patches: ["#d0701f", "#e8b070", "#8e3a14"], mottle: true }],
   ];
-  let coatId = store.get("coat", "own");
-  if (!COATS.some(([id]) => id === coatId)) coatId = "own";
-  renderer.coat = COATS.find(([id]) => id === coatId)[2];
+  const coats = store.get("coats", {}); // model id -> coat id
+  let coatId = "own";
+  const useCoat = (modelId) => { // put on this model's chosen coat (before the cat is built)
+    coatId = COATS.some(([id]) => id === coats[modelId]) ? coats[modelId] : "own";
+    renderer.coat = COATS.find(([id]) => id === coatId)[2];
+  };
 
   // One-time move of saved choices and best scores from the old model letters
   // (A, C, D) to the current ones (A, B, C): C -> B first, then D -> C.
@@ -151,6 +154,7 @@
     game.watchPose = null;
     controls.build(game.model);
     touchpad.build(game.model);
+    useCoat(id);
     renderer.setModel(game.model);
     reset();
   }
@@ -1051,9 +1055,9 @@
   $("menu-coats").addEventListener("click", (e) => {
     const sw = e.target.closest(".coat-opt");
     if (!sw) return;
-    coatId = sw.dataset.coat;
-    store.set("coat", coatId);
-    renderer.coat = COATS.find(([id]) => id === coatId)[2];
+    coats[game.model.id] = sw.dataset.coat; // this model only
+    store.set("coats", coats);
+    useCoat(game.model.id);
     renderer.setModel(game.model); // rebuild the cat (and its size twin) in the new coat
     if (game.twin) renderer.setTwin(game.twin.model);
     buildMenu();
