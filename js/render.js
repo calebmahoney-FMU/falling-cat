@@ -384,6 +384,7 @@ FC.Renderer = class {
   }
   updateExpressions(dt) {
     if (!this.fx) this.setupExpressions();
+    dt = Math.min(Math.max(dt || 0, 0), 0.1); // a clock that jumps (or runs backwards) must not throw the easing out
     const m = this.mood, a = this.anim, fx = this.fx;
     a.t += dt;
     const ease = (cur, to, tau) => cur + (to - cur) * (1 - Math.exp(-dt / tau));
