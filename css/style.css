@@ -651,3 +651,45 @@ section.folded #controls, section.folded #neutral, section.folded #keys-hint, se
   body:not(.touch-play) #panel.tight #controls .dial:not(.mini) { width: 60px; height: 60px; }
   body:not(.touch-play) #panel.tight #mode-seg button { padding-top: 4px; padding-bottom: 4px; }
 }
+
+/* ---------- layout: Menu top left with the narrator under it, the live plots bigger in the bottom-left
+   corner, the landing report centred, the lesson's visual under the side panel; no time bar ---------- */
+#stage-menu { top: 8px; bottom: auto; }
+@media (max-width: 760px) {
+  #stage-menu { top: 6px; bottom: auto; }
+  #speedbar, body.plots-on #speedbar { left: 6px; }
+  #coach { left: 92px; } /* beside the Menu button */
+}
+@media (min-width: 761px) {
+  /* the coach hint: along the top, between the Menu button (or the lesson card) and the side panel */
+  #coach, body.plots-on #coach { left: 86px; right: 12px; }
+  body:not(.touch-play) #coach, body:not(.touch-play).plots-on #coach,
+  body:not(.touch-play).in-lesson #coach, body:not(.touch-play).in-lesson.plots-on #coach { right: 344px; }
+  body.touch-play.in-lesson.plots-on #coach { right: 12px; }
+  /* narrator: under the Menu button, clear of the plots below it */
+  #narrator { top: 44px; bottom: auto; left: 8px; width: 320px; max-height: calc(100% - 60px); }
+  body.plots-on #narrator { max-height: calc(100% - 420px); right: auto; }
+  /* live plots: a bigger column in the bottom-left corner */
+  #plots, body:not(.touch-play) #plots, body.in-lesson #plots { top: auto; bottom: 8px; left: 8px; right: auto; width: 340px; gap: 4px; }
+  #plots .pl-all { align-self: flex-start; }
+  #plots .pl-block { padding: 4px 9px 3px; }
+  #plots .pl-title { font-size: 12.5px; }
+  #plots .pl-legend { font-size: 10.5px; }
+  #plots .pl-block canvas { height: 64px; }
+  /* lesson card: under the Menu button, clear of the plots */
+  #lesson-card, body.plots-on #lesson-card { top: 44px; left: 8px; right: auto; max-height: calc(100% - 60px); }
+  body.plots-on #lesson-card { max-height: calc(100% - 400px); }
+  /* landing report: centred at the top of the screen (beside the lesson card in a lesson) */
+  body:not(.touch-play) #banner, body:not(.touch-play).plots-on #banner { left: 344px; right: 344px; }
+  body:not(.touch-play).in-lesson #banner, body:not(.touch-play).in-lesson.plots-on #banner { left: calc(min(360px, 44%) + 24px); right: 344px; }
+  body.touch-play #banner { left: 50%; right: auto; transform: translateX(-50%); }
+  /* the lesson's live visual: just under the side panel (game.js sets --panel-b), as wide as the panel */
+  body:not(.touch-play) #lesson-viz { top: var(--panel-b, 226px); bottom: auto; left: auto; right: 8px; width: 320px; }
+  body.touch-play #lesson-viz { top: 8px; bottom: auto; left: auto; right: 8px; }
+}
+
+/* ---------- the speed bar in the side panel (computers; game.js moves it there) ---------- */
+#panel #speedbar { position: static; transform: none; display: flex; width: 100%; margin: 8px 0 2px; padding: 4px 6px;
+  gap: 6px; border-radius: 8px; background: var(--panel-2); backdrop-filter: none; }
+#panel #speedbar input[type=range] { flex: 1 1 auto; width: auto; min-width: 0; }
+#panel #speed-bar-out { min-width: 40px; font-size: 12.5px; }

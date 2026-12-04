@@ -34,10 +34,6 @@
   <main id="stage">
     <div id="view"></div>
 
-    <div id="hud">
-      <div class="bar"><div id="time-bar"></div></div>
-    </div>
-
     <div id="banner" class="hidden">
       <div id="banner-title"></div>
       <div id="banner-text"></div>
@@ -53,7 +49,7 @@
       <div class="nar-head"><span id="nar-title"></span></div>
       <div id="nar-body"></div>
     </div>
-    <!-- Playback speed over the scene: pause and a slider (log scale). -->
+    <!-- Playback speed: pause, a slider (log scale), sound. Computers: game.js moves it into the side panel. -->
     <div id="speedbar">
       <button id="pause" title="Pause / resume (P)" aria-label="Pause">&#10074;&#10074;</button>
       <input type="range" id="speed-bar" min="0" max="1" step="0.001" aria-label="Playback speed">
@@ -65,9 +61,9 @@
     <section id="lesson-card" hidden aria-live="polite"></section>
     <!-- The lesson's live visual (meter, dial, bars, badges) on the scene. -->
     <div id="lesson-viz" hidden></div>
-    <!-- Live plots, stacked on the right: orientation, angular velocity, angular momentum vs time (js/plots.js). -->
+    <!-- Live plots, stacked in the bottom-left corner: orientation, angular velocity, angular momentum vs time (js/plots.js). -->
     <div id="plots" hidden aria-label="Live plots"></div>
-    <!-- Always-visible way back to the main menu (same as the panel's Menu button). -->
+    <!-- Always-visible way back to the main menu (same as the panel's Menu button), top left. -->
     <button id="stage-menu" title="Main menu (Esc)" aria-label="Main menu"><span class="sm-icon">☰</span><span class="sm-text"> Menu</span></button>
   </main>
 

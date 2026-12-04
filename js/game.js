@@ -649,41 +649,7 @@
   }
 
   function updateHud() {
-    // The HUD is just the time bar: shown only when a clock is running (not in zero-g practice or Model 0).
-    const hudOn = !menu.open && game.mode !== "float" && game.model.kind !== "model0";
-    $("hud").hidden = !hudOn;
-    document.body.classList.toggle("hud-on", hudOn);
-    // Measured independently from every body's motion over a sub-step (a finite difference,
-    // so it reads ~1e-6 of the parts' own angular momenta, not exactly 0). kg·m²/s.
-    if ($("hud-L")) $("hud-L").textContent = game.L.toFixed(4);
-
-    const modeText = { challenge: `Challenge · Level ${game.level + 1}`, free: "Free drop", float: "Zero-g practice", watch: "Watch the cat" }[game.mode];
-    if ($("hud-mode")) $("hud-mode").textContent = modeText + (zeroG() ? " · zero g" : "") + (game.demo && game.mode !== "watch" ? " · demo" : "");
-
-    const bar = $("time-bar");
-    if ($("hud-time-label")) $("hud-time-label").textContent = zeroG() ? "Weightless time" : "Time to impact";
-    if (zeroG()) {
-      // Time left in the weightless spell.
-      const dur = FC.sim.ZERO_G_SECONDS, left = game.zg ? Math.max(0, dur - game.zg.t) : dur;
-      bar.style.width = `${(100 * left) / dur}%`;
-      bar.style.background = "#5fb3f0";
-      if ($("hud-time")) $("hud-time").textContent = game.phase === "ready" ? `${dur} s of weightlessness` : `${left.toFixed(1)} s of zero g left`;
-      if ($("hud-height")) $("hud-height").textContent = "";
-    } else if (game.mode === "float") {
-      bar.style.width = "100%";
-      bar.style.background = "#5fb3f0";
-      if ($("hud-time")) $("hud-time").textContent = "no gravity";
-      if ($("hud-height")) $("hud-height").textContent = "";
-    } else {
-      const left = Math.max(0, game.tTotal - game.t);
-      const frac = game.phase === "landed" ? 0 : left / game.tTotal;
-      bar.style.width = `${frac * 100}%`;
-      bar.style.background = frac < 0.25 ? "#ef5d5d" : "#f29a3a";
-      if ($("hud-time")) $("hud-time").textContent = game.phase === "ready" ? `${game.tTotal.toFixed(2)} s fall` : `${left.toFixed(2)} s left`;
-      if ($("hud-height")) $("hud-height").textContent = `${Math.max(0, game.pos[1]).toFixed(game.pos[1] >= 10 ? 0 : 2)} m`;
-    }
-    const speed = game.phase === "falling" ? game.vy : game.phase === "absorbing" ? game.absorb.v : 0;
-    if ($("hud-speed")) $("hud-speed").textContent = `${speed.toFixed(1)} m/s (${(speed * 3.6).toFixed(0)} km/h)`;
+    // (The time bar that sat in the top-left corner is gone: the Menu button sits there now.)
     drawGauge();
     const narrating = updateNarrator();
 
@@ -697,12 +663,12 @@
     if (show)
       coach.textContent = watch ? (zeroG() ? `Set the start, then ${go} to let the cat go` : `Set the start, then ${go} to drop the cat`)
         : game.phase === "ready" ? (TOUCH ? "Tap Drop to start" : "Press Space to drop") : game.model.coach(game.shape, pilotInfo(), TOUCH);
-    // Phones: the lesson card runs across the top, just below the time bar and the coach hint.
+    // Phones: the lesson card runs across the top, just below the Menu button and the coach hint.
     const card = $("lesson-card");
     if (innerWidth <= 760 && !card.hidden) {
       const top = $("stage").getBoundingClientRect().top;
       let b = 8;
-      for (const el of [$("hud"), coach]) if (!el.hidden && !el.classList.contains("hidden")) b = Math.max(b, el.getBoundingClientRect().bottom - top + 6);
+      for (const el of [$("stage-menu"), coach]) if (!el.hidden && !el.classList.contains("hidden")) b = Math.max(b, el.getBoundingClientRect().bottom - top + 6);
       card.style.top = `${Math.round(b)}px`;
     } else card.style.top = "";
 
@@ -793,6 +759,27 @@
     if (p.scrollHeight > p.clientHeight + 1) p.classList.add("tight");
   }
   window.addEventListener("resize", () => requestAnimationFrame(fitPanel));
+  // The speed bar (pause, slow motion, sound): in the side panel, under its heading, on computers; on the
+  // scene on phones and touch screens, where the panel is out of the way while you play.
+  function placeSpeedbar() {
+    const bar = $("speedbar"), inPanel = innerWidth > 760 && !document.body.classList.contains("touch-play");
+    const home = inPanel ? $("panel").querySelector(".panel-head") : null;
+    if (inPanel ? bar.previousElementSibling !== home : bar.parentElement !== $("stage")) {
+      if (inPanel) home.after(bar); else $("stage-drop").before(bar);
+      requestAnimationFrame(fitPanel);
+    }
+  }
+  window.addEventListener("resize", () => requestAnimationFrame(placeSpeedbar));
+  // Computers: the lesson's live visual sits just under the side panel, so it follows the panel's height
+  // (kept on screen if the panel grows long; it then slips under the panel's edge).
+  function placeLessonViz() {
+    const viz = $("lesson-viz"), stage = $("stage");
+    if (viz.hidden) return;
+    const s = stage.getBoundingClientRect(), b = $("panel").getBoundingClientRect().bottom - s.top + 8;
+    viz.style.setProperty("--panel-b", `${Math.round(Math.max(8, Math.min(b, s.height - viz.offsetHeight - 8)))}px`);
+  }
+  if (window.ResizeObserver) { const ro = new ResizeObserver(() => placeLessonViz()); ro.observe($("panel")); ro.observe($("lesson-viz")); }
+  window.addEventListener("resize", () => requestAnimationFrame(placeLessonViz));
 
   function updateSetupUi() {
     requestAnimationFrame(fitPanel);
@@ -827,6 +814,7 @@
       document.body.classList.toggle("touch-play", touchPlay);
       renderer.resize(); // the scene's height changes
     }
+    placeSpeedbar();
     $("mode-desc").textContent = MODE_INFO[game.mode];
     $("watch-setup").classList.toggle("mode-hidden", !watch);
     $("start-field").classList.toggle("mode-hidden", watch);
