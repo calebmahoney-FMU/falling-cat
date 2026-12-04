@@ -222,12 +222,16 @@
     $("pause").disabled = locked;
     $("pause").classList.toggle("paused", !!game.paused);
     $("pause").innerHTML = game.paused ? "&#9654;" : "&#10074;&#10074;";
-    $("pause").title = game.paused ? "Resume (P)" : "Pause (P)";
+    $("pause").title = game.paused ? "Paused: move the body to see what each move does (time, the fall and the clock stay stopped). Resume (P)" : "Pause (P)";
   }
 
   function togglePause() {
     if (game.mode === "challenge") return;
     game.paused = !game.paused;
+    game.posed = false; // no move made yet in this pause (see poseStep)
+    // paused, the player can always pose the body, even when the computer is flying the cat (Watch mode);
+    // on resuming, the computer takes over again from wherever it was left
+    controls.enabled = game.paused || !game.demo;
     syncSpeedBar();
   }
 
@@ -476,6 +480,42 @@
     }
 
     if (game.phase === "falling") logFrame();
+  }
+
+  // Paused: time stands still (no fall, no clock, no zero-g timer), but the player can still move the body, to see
+  // what a move does. The body moves toward the controls at the cat's own muscle speeds (as in a real fall), played
+  // at the slow-motion setting, so the rates and momenta read are those of a real move, not of how fast a slider was
+  // dragged, and the move can be watched; it turns in
+  // the air as the physics says it must (falling or floating; not while posing the start, before a drop). The
+  // move's time runs on the plots' clock, so the plots record it; when the body stops, the readings (rates, momenta,
+  // the markers on the body) hold those of the last move instead of dropping back to zero, so it can be looked at.
+  function poseStep(realDt) {
+    if (!(game.phase === "falling" || game.phase === "float" || game.phase === "ready")) return;
+    const dt = realDt * simSpeed(); // simulated time for this frame, as when running
+    controls.applyKeys(dt);
+    const moving = game.model.controls.some((c) => Math.abs((controls.targets[c.key] ?? game.shape[c.key]) - game.shape[c.key]) > 1e-9);
+    if (!moving) return; // still: everything holds, readings included
+    const turns = game.phase === "falling" || game.phase === "float";
+    const n = Math.max(1, Math.ceil(dt / SUBSTEP)), h = dt / n;
+    for (let i = 0; i < n; i++) {
+      const s1 = moveToward(game.shape, controls.targets, h);
+      const sdot = {};
+      for (const k in s1) if (s1[k] !== game.shape[k]) sdot[k] = (s1[k] - game.shape[k]) / h;
+      if (!Object.keys(sdot).length) break; // arrived
+      // (the step that arrives is usually a part-step, slower: the readings keep the full-speed step before it)
+      const arriving = game.model.controls.every((c) => Math.abs((controls.targets[c.key] ?? s1[c.key]) - s1[c.key]) < 1e-9);
+      if (!arriving || !game.posed) game.sdot = sdot;
+      if (turns) {
+        const st = FC.physics.step(game.model, game.R, game.shape, s1, h);
+        if (game.twin) game.twin.R = FC.physics.step(game.twin.model, game.twin.R, game.shape, s1, h).R;
+        game.R = st.R;
+        if (!arriving || !game.posed) game.Omega = st.Omega;
+        game.clock += h;
+      }
+      game.posed = true;
+      game.shape = s1;
+    }
+    game.posed = true;
   }
 
   // Flight log sample (feet angles from down, spine bend) and the first moment within 15° of upright.
@@ -1222,6 +1262,7 @@
     last = now;
     if (menu.open) menuPreview(realDt);
     else if (!game.paused) { runAuto(realDt); simulate(realDt * simSpeed()); }
+    else poseStep(realDt);
     if (game.demo && game.phase === "float" && !game.zg && !game.pilotMem.pump && Math.abs(rollError()) < 8 * deg &&
         (!game.model.bendable || Math.abs(pitchError()) < 8 * deg) && spineDeg() < 2 && !game.pilotMem.cycle) {
       game.demo = false;
@@ -1338,8 +1379,9 @@
     // the markers of the plots switched on (any combination) and the one under the mouse; none chosen, none drawn
     const which = plots.active;
     if (!show || !which.size || game.phase === "landed" || game.phase === "absorbing") return renderer.setMarkers(null);
-    // (paused, the held markers don't fade: they stay as they were at the moment of pausing)
-    const now = performance.now(), fade = game.paused ? 1 : Math.exp(-Math.min(0.1, (now - (markHold.t || now)) / 1000) / 0.6);
+    // (paused, the held markers don't fade: they stay as they were at the moment of pausing, and once the body has
+    // been moved they show that move's values exactly, which poseStep holds while the body is still)
+    const now = performance.now(), fade = game.paused ? (game.posed ? 0 : 1) : Math.exp(-Math.min(0.1, (now - (markHold.t || now)) / 1000) / 0.6);
     markHold.t = now;
     const R = game.R, col = (j) => [R[j], R[3 + j], R[6 + j]]; // body axes in the world: x̂ (long axis), ŷ, ẑ (back)
     const tilt = Math.acos(Math.max(-1, Math.min(1, R[5]))) / deg;

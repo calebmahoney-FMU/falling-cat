@@ -311,9 +311,11 @@ FC.Renderer = class {
   buildEffects() {
     // Wind streaks: short lines around the cat drifting upward past it as it falls.
     const N = 40, pos = new Float32Array(N * 6);
+    // (one generator for all of them: generators seeded 100, 101, 102 ... give nearly the same first numbers, which
+    // bunched every streak into one spot; the angles are spread evenly round the cat, each jittered within its slice)
+    const r = this.rng(100);
     this.wind = { N, pos, speed: 0, seeds: Array.from({ length: N }, (_, i) => {
-      const r = this.rng(100 + i);
-      const a = r() * Math.PI * 2, rad = 0.28 + r() * 0.6;
+      const a = ((i + r()) / N) * Math.PI * 2, rad = 0.28 + r() * 0.6;
       return { x: Math.cos(a) * rad, z: Math.sin(a) * rad, y: -1.6 + r() * 3.2, k: 0.7 + r() * 0.6 };
     }) };
     const geo = new THREE.BufferGeometry();
