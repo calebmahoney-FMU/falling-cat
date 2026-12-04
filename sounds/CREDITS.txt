@@ -1,0 +1,8 @@
+CatGrav's cat sounds are real recordings, all CC0 (public domain): free to use, change and share; no credit is
+required, but here is where they came from.
+
+meow.mp3            "Meow cat #8" by Joseph Sardin, BigSoundBank
+                    https://bigsoundbank.com/meow-cat-8-s1896.html
+mewpurr.wav         "cat_mewpurr.wav" from "Cat Purr & Meow" by Kerzoven, OpenGameArt (trimmed, levelled, 22 kHz)
+purr.wav            "cat_purrsleepy_loop.wav" from the same set (levelled, 22 kHz)
+                    https://opengameart.org/content/cat-purr-meow

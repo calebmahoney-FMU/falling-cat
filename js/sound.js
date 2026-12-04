@@ -28,19 +28,68 @@
     const g = ctx.createGain(); g.gain.value = 0;
     src.connect(bp).connect(g).connect(master); src.start();
     wind = { bp, g };
-    // purr: a low buzz (about 25 pulses a second) swelling on each breath in and out
-    const o = ctx.createOscillator(); o.type = "sawtooth"; o.frequency.value = 25;
-    const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 260;
+    // purr: soft breathy rumble (filtered noise) beating about 25 times a second, swelling on each breath in and out
+    const pn = ctx.createBufferSource(); pn.buffer = buf; pn.loop = true;
+    const pbp = ctx.createBiquadFilter(); pbp.type = "bandpass"; pbp.frequency.value = 380; pbp.Q.value = 0.9;
+    const pulse = ctx.createGain(); pulse.gain.value = 0.5;
+    const beat = ctx.createOscillator(); beat.frequency.value = 25;
+    const beatDepth = ctx.createGain(); beatDepth.gain.value = 0.5;
+    beat.connect(beatDepth).connect(pulse.gain);
     const pg = ctx.createGain(); pg.gain.value = 0;
     const breath = ctx.createOscillator(); breath.frequency.value = 1 / 2.2;
     const depth = ctx.createGain(); depth.gain.value = 0;
     breath.connect(depth).connect(pg.gain);
-    o.connect(lp).connect(pg).connect(master); o.start(); breath.start();
-    purr = { pg, depth, level: 0 };
+    pn.connect(pbp).connect(pulse).connect(pg).connect(master); pn.start(0, 0.7); beat.start(); breath.start();
+    purr = { pg, depth, level: 0, synth: pulse };
+    // Real recordings (CC0, public domain; see sounds/CREDITS.txt), loaded now: a loud meow for the drop, a
+    // meow rolling into a purr for waking up, and a sleepy purr loop that replaces the made-up purr once it arrives.
+    // Until a file has loaded (or if it fails), the made-up voices above stand in.
+    const load = (name) => fetch(`sounds/${name}`).then((r) => r.arrayBuffer()).then((b) => new Promise((ok, no) => ctx.decodeAudioData(b, ok, no)))
+      .then((buffer) => { // each scaled to a peak of 1, so the volumes below are the loudest each one gets
+        let pk = 0; for (let c = 0; c < buffer.numberOfChannels; c++) for (const v of buffer.getChannelData(c)) pk = Math.max(pk, Math.abs(v));
+        return { buffer, gain: 1 / Math.max(pk, 1e-3) };
+      }).catch(() => null);
+    load("meow.mp3").then((x) => x && (rec.cry = [{ ...x, at: 0.11 }])); // (at: skips the quiet before the meow)
+    load("mewpurr.wav").then((x) => (rec.mrrp = x));
+    load("purr.wav").then((x) => {
+      if (!x) return;
+      const src = ctx.createBufferSource(); src.buffer = x.buffer; src.loop = true;
+      const g = ctx.createGain(); g.gain.value = x.gain * 0.35;
+      purr.synth.disconnect(); // the recording takes over (it already rises and falls with the cat's breathing)
+      src.connect(g).connect(purr.pg); src.start();
+      purr.real = true; purr.level = -1; // (re-applies the current level)
+    });
+  }
+  const rec = { cry: [], mrrp: null };
+  function play(r, vol) {
+    const s = ctx.createBufferSource(), g = ctx.createGain();
+    s.buffer = r.buffer; g.gain.value = r.gain * vol;
+    s.connect(g).connect(master); s.start(0, r.at || 0);
   }
   for (const ev of ["pointerdown", "keydown", "touchstart"]) addEventListener(ev, start, { capture: true, passive: true });
 
   const ready = () => ctx && on && ctx.state === "running";
+  // A cat's voice: a buzzy source (the vocal folds) whose pitch follows `pitch` ([seconds, Hz] points), shaped by two
+  // mouth resonances (formants f1, f2) gliding from their first to their second value as the mouth opens ("ee" or
+  // "mm" to "ow" or "eh"), with an optional shaky vibrato (vib, Hz) and trill (0..1: the rolled "rr" of a chirp).
+  function voice(c, dest, { pitch, f1, f2, dur, vol, vib = 0, trill = 0 }) {
+    const t = c.currentTime, o = c.createOscillator();
+    o.type = "sawtooth";
+    o.frequency.setValueAtTime(pitch[0][1], t);
+    for (const [dt, f] of pitch.slice(1)) o.frequency.exponentialRampToValueAtTime(f, t + dt);
+    const filt = (type, f, q, gain) => { const b = c.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; if (gain) b.gain.value = gain; return b; };
+    const hp = filt("highpass", 380, 0.7), p1 = filt("peaking", f1[0], 2.5, 14), p2 = filt("peaking", f2[0], 3, 12), lp = filt("lowpass", 4200, 0.7);
+    p1.frequency.linearRampToValueAtTime(f1[1], t + dur * 0.8); p2.frequency.linearRampToValueAtTime(f2[1], t + dur * 0.8);
+    const amp = c.createGain(), g = c.createGain();
+    amp.gain.value = 1 - trill / 2;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.03);
+    g.gain.setValueAtTime(vol, t + dur - 0.12); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(hp).connect(p1).connect(p2).connect(lp).connect(amp).connect(g).connect(dest);
+    const extra = [];
+    if (vib) { const l = c.createOscillator(), d = c.createGain(); l.frequency.value = 7; d.gain.value = vib; l.connect(d).connect(o.frequency); extra.push(l); }
+    if (trill) { const l = c.createOscillator(), d = c.createGain(); l.frequency.value = 26; d.gain.value = trill / 2; l.connect(d).connect(amp.gain); extra.push(l); }
+    for (const n of [o, ...extra]) { n.start(t); n.stop(t + dur + 0.05); }
+  }
   // a short tone: frequency glide f0 -> f1 over dur s, sharp attack, exponential fade
   function tone(type, f0, f1, dur, vol, when = 0, dest = master) {
     const t = ctx.currentTime + when, o = ctx.createOscillator(), g = ctx.createGain();
@@ -52,6 +101,7 @@
   }
 
   FC.sound = {
+    _voice: voice, // (for testing offline)
     get on() { return on; },
     setOn(v) {
       on = !!v;
@@ -94,25 +144,25 @@
       lfo.frequency.value = 14; dep.gain.value = 30;
       lfo.connect(dep).connect(o.frequency); lfo.start(); lfo.stop(ctx.currentTime + 0.6);
     },
-    // a little questioning "mrrp?" (waking up): a buzzy voice through a mouth-like filter, pitch rising
+    // a little questioning "mrrp?" (waking up): a short chirp, rising at the end, with a rolled "rr"
     mrrp() {
       if (!ready()) return;
-      const bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 1100; bp.Q.value = 3;
-      const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
-      o.type = "sawtooth";
-      o.frequency.setValueAtTime(330, t); o.frequency.linearRampToValueAtTime(300, t + 0.08); o.frequency.exponentialRampToValueAtTime(560, t + 0.3);
-      bp.frequency.setValueAtTime(700, t); bp.frequency.linearRampToValueAtTime(1500, t + 0.3);
-      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.22, t + 0.04);
-      g.gain.setValueAtTime(0.22, t + 0.22); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
-      o.connect(bp).connect(g).connect(master); o.start(t); o.stop(t + 0.4);
+      if (rec.mrrp) return play(rec.mrrp, 0.4);
+      voice(ctx, master, { pitch: [[0, 520], [0.08, 470], [0.28, 780]], f1: [350, 650], f2: [1300, 2000], dur: 0.32, vol: 0.09, trill: 0.8 });
+    },
+    // a startled "mrow!" (dropped): rising into a high "ee", then sliding down into "ow", shaky with fright
+    meow() {
+      if (!ready()) return;
+      if (rec.cry.length) return play(rec.cry[Math.floor(Math.random() * rec.cry.length)], 0.45);
+      voice(ctx, master, { pitch: [[0, 650], [0.1, 900], [0.35, 820], [0.65, 480]], f1: [450, 800], f2: [2300, 1200], dur: 0.7, vol: 0.085, vib: 25 });
     },
     // purr level 0..1 (eased)
     purr(level) {
       if (!purr || Math.abs(level - purr.level) < 0.01) return;
       purr.level = level;
       const t = ctx.currentTime;
-      purr.pg.gain.setTargetAtTime(0.11 * level, t, 0.4);
-      purr.depth.gain.setTargetAtTime(0.07 * level, t, 0.4);
+      purr.pg.gain.setTargetAtTime((purr.real ? 1 : 0.7) * level, t, 0.4);
+      purr.depth.gain.setTargetAtTime(purr.real ? 0 : 0.4 * level, t, 0.4);
     },
   };
   // the buttons, and M to mute

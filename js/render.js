@@ -83,6 +83,69 @@ FC.Renderer = class {
       }
     });
   }
+  // Patchy fur (calico, tortoiseshell): the base colour with soft-edged blobs of the patch colours, then the
+  // same strands as plain fur. coat.mottle: many small blobs (tortoiseshell) instead of a few big ones (calico).
+  patchFur(coat) {
+    this.furCache = this.furCache || {};
+    const k = "patch" + coat.fur + coat.patches.join() + (coat.mottle ? 1 : 0);
+    if (this.furCache[k]) return this.furCache[k];
+    const r = this.rng(coat.mottle ? 11 : 7);
+    const map = this.canvas(256, 256, (g, w, h) => {
+      g.fillStyle = coat.fur; g.fillRect(0, 0, w, h);
+      if (coat.mottle) this.marble(g, w, h, coat);
+      const n = coat.mottle ? 0 : 9;
+      for (let i = 0; i < n; i++) {
+        const col = coat.patches[i % coat.patches.length], x = r() * w, y = r() * h;
+        const rx = 30 + r() * 45, ry = rx * (0.5 + r() * 0.8);
+        g.save(); g.filter = "blur(5px)"; g.fillStyle = col;
+        for (const dx of [-w, 0, w]) for (const dy of [-h, 0, h]) { // drawn wrapped round, so the texture tiles without seams
+          g.beginPath(); g.ellipse(x + dx, y + dy, rx, ry, r() * Math.PI, 0, Math.PI * 2); g.fill();
+        }
+        g.restore();
+      }
+      for (let i = 0; i < 2600; i++) {
+        g.fillStyle = r() < 0.5 ? "rgba(0,0,0,0.07)" : "rgba(255,255,255,0.08)";
+        g.fillRect(r() * w, r() * h, 1 + r() * 1.5, 2 + r() * 4);
+      }
+    });
+    return (this.furCache[k] = new THREE.MeshStandardMaterial({ map, roughness: 0.92, metalness: 0 }));
+  }
+  // Tortoiseshell marbling: big irregular areas of black, red-orange and cream running into each other, drawn
+  // from smooth random noise (seamless: the noise repeats across the texture's edges), stretched along the body
+  // (texture v) so the patches streak like brindled fur. coat.patches = [orange, cream, deep red].
+  marble(g, w, h, coat) {
+    const noise = (px, py, seed) => { // smooth value noise on a px × py lattice that wraps round
+      const r = this.rng(seed), v = Array.from({ length: px * py }, r);
+      const at = (i, j) => v[(((j % py) + py) % py) * px + (((i % px) + px) % px)];
+      return (x, y) => {
+        const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+        const a = at(i, j) + (at(i + 1, j) - at(i, j)) * sx, b = at(i, j + 1) + (at(i + 1, j + 1) - at(i, j + 1)) * sx;
+        return a + (b - a) * sy;
+      };
+    };
+    const fractal = (px, py, seed) => { // three octaves, each twice as fine and half as strong
+      const o = [0, 1, 2].map((k) => [noise(px << k, py << k, seed + k), px << k, py << k, 0.5 ** k]);
+      return (u, v) => o.reduce((s, [f, nx, ny, amp]) => s + amp * f(u * nx, v * ny), 0) / 1.75;
+    };
+    const patch = fractal(5, 3, 21), tone = fractal(7, 4, 41), cream = fractal(9, 5, 61);
+    const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    const [K, O, C, D] = [coat.fur, ...coat.patches].map(rgb);
+    const step = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    const img = g.createImageData(w, h), d = img.data;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const u = x / w, v = y / h;
+      const red = step(0.47, 0.55, patch(u, v)); // black or red
+      const t = tone(u, v), cr = step(0.62, 0.7, cream(u, v)) * red; // deep red to orange; cream flecks within the red
+      const i = 4 * (y * w + x);
+      for (let k = 0; k < 3; k++) {
+        const warm = D[k] + (O[k] - D[k]) * step(0.35, 0.65, t);
+        const c = warm + (C[k] - warm) * cr;
+        d[i + k] = K[k] + (c - K[k]) * red;
+      }
+      d[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+  }
   fur(color, seed) {
     this.furCache = this.furCache || {};
     const k = color + seed;
@@ -256,7 +319,9 @@ FC.Renderer = class {
   // ---------- the cat's expressions and little reactions (looks only: nothing here touches the physics) ----------
   // mood: fear 0..1 (pupils wide and round, ears folded back, whiskers swept back: falling), alive (blinks and ear
   // twitches), sway (lazy tail sway: on the menu and after landing), sleep 0..1 (eyes shut, "z z z": the bored cat's nap),
-  // curl 0..1 (curled up on the ground: the tail laid flat and wrapped round toward the nose).
+  // curl 0..1 (curled up on the ground: the tail laid flat and wrapped round toward the nose), look (a THREE.Vector2
+  // screen point the head turns to, or null), groom / knead / yawn (menu idle moments), flail (paws paddling while
+  // falling), question (the tail held up in a question mark: curious). Frightened, the tail puffs up.
   setMood(m) { if (!this.fx) this.setupExpressions(); Object.assign(this.mood, m); }
   // A landing reaction: "perfect" (a sparkle burst and a proud tail), "splat" (dizzy stars round the head), or null (clear).
   react(kind) {
@@ -269,9 +334,22 @@ FC.Renderer = class {
       v.set(Math.cos(a) * (0.5 + 0.25 * ((i * 31) % 10) / 10), up, Math.sin(a) * (0.5 + 0.25 * ((i * 17) % 10) / 10));
     });
   }
+  // Petting (a click on the cat): it purrs, half shuts its eyes and rubs its head against your hand; hearts float up.
+  pet() { if (!this.fx) this.setupExpressions(); this.fx.petT = 0; }
+  get petting() { return !!this.fx && this.fx.petT < 2.8; }
+  // Is this screen point (normalised, -1..1) on the cat?
+  hitCat(ndc) {
+    if (!this.cat || !this.cat.root) return false;
+    this.ray = this.ray || new THREE.Raycaster();
+    this.ray.setFromCamera(ndc, this.camera);
+    return this.ray.intersectObject(this.cat.root, true).length > 0;
+  }
+  // Out of breath after a hard landing: level 0..1 (fades over a few seconds).
+  breathe(level) { if (!this.fx) this.setupExpressions(); this.anim.pant = Math.max(this.anim.pant, level); }
   setupExpressions() {
-    this.mood = { fear: 0, alive: true, sway: false, sleep: 0, curl: 0 };
-    this.anim = { t: 0, fear: 0, sleep: 0, sway: 0, proud: 0, blinkT: 9, nextBlink: 1.5, ears: [{ t: 9, next: 2.5 }, { t: 9, next: 4.2 }] };
+    this.mood = { fear: 0, alive: true, sway: false, sleep: 0, curl: 0, look: null, groom: false, knead: false, yawn: false, flail: false, question: false };
+    this.anim = { t: 0, fear: 0, sleep: 0, sway: 0, proud: 0, blinkT: 9, nextBlink: 1.5, ears: [{ t: 9, next: 2.5 }, { t: 9, next: 4.2 }],
+      lookY: 0, lookP: 0, groom: 0, knead: 0, yawn: 0, flail: 0, quest: 0, puff: 0, pet: 0, pant: 0, breathPh: 0, breathA: 0.01 };
     // A soft four-pointed star (sparkles and dizzy stars) and a "z" (the nap), drawn once.
     const star = this.canvas(64, 64, (g) => {
       g.translate(32, 32); g.fillStyle = "#fff3b0"; g.shadowColor = "#ffd24a"; g.shadowBlur = 10;
@@ -284,6 +362,13 @@ FC.Renderer = class {
       g.lineWidth = 6; g.strokeStyle = "rgba(20,24,30,0.7)"; g.strokeText("z", 32, 30);
       g.fillStyle = "#ffffff"; g.fillText("z", 32, 30);
     });
+    const heart = this.canvas(64, 64, (g) => {
+      g.fillStyle = "#ff6b8f"; g.strokeStyle = "rgba(255,255,255,0.9)"; g.lineWidth = 4;
+      g.beginPath(); g.moveTo(32, 54);
+      g.bezierCurveTo(4, 34, 6, 10, 22, 10); g.bezierCurveTo(28, 10, 32, 16, 32, 20);
+      g.bezierCurveTo(32, 16, 36, 10, 42, 10); g.bezierCurveTo(58, 10, 60, 34, 32, 54);
+      g.closePath(); g.fill(); g.stroke();
+    });
     const sprite = (map, size, color = 0xffffff) => {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map, color, transparent: true, depthWrite: false, opacity: 0 }));
       sp.scale.setScalar(size); sp.visible = false; this.scene.add(sp); return sp;
@@ -294,7 +379,8 @@ FC.Renderer = class {
       opacity: 0, depthWrite: false })); // gold, not additive: additive washes out to white against the bright sky
     sparks.frustumCulled = false; sparks.visible = false; this.scene.add(sparks);
     this.fx = { kind: null, t: 0, proud: false, fresh: false, sparks, sparkV: Array.from({ length: N }, () => new THREE.Vector3()),
-      origin: new THREE.Vector3(), dizzy: [0, 1, 2].map(() => sprite(star, 0.06, 0xffc83a)), zees: [0, 1, 2].map(() => sprite(zee, 0.05)) };
+      origin: new THREE.Vector3(), dizzy: [0, 1, 2].map(() => sprite(star, 0.06, 0xffc83a)), zees: [0, 1, 2].map(() => sprite(zee, 0.05)),
+      hearts: [0, 1, 2].map(() => sprite(heart, 0.04)), petT: 9 };
   }
   updateExpressions(dt) {
     if (!this.fx) this.setupExpressions();
@@ -305,6 +391,31 @@ FC.Renderer = class {
     a.sleep = ease(a.sleep, m.sleep, 0.6);
     a.sway = ease(a.sway, m.sway ? 1 : 0, 0.5);
     a.proud = ease(a.proud, fx.proud ? 1 : 0, fx.proud ? 0.12 : 0.4);
+    fx.petT += dt;
+    a.pet = ease(a.pet, fx.petT < 2.8 ? 1 : 0, 0.25);
+    a.groom = ease(a.groom, m.groom ? 1 : 0, 0.3);
+    a.knead = ease(a.knead, m.knead ? 1 : 0, 0.2);
+    a.yawn = ease(a.yawn, m.yawn ? 1 : 0, m.yawn ? 0.25 : 0.15);
+    a.flail = ease(a.flail, m.flail ? 1 : 0, 0.2);
+    a.quest = ease(a.quest, (m.question || fx.proud) && m.curl < 0.1 && !m.flail ? 1 : 0, 0.35);
+    a.puff = ease(a.puff, m.fear >= 1 ? 1 : 0, m.fear >= 1 ? 0.12 : 0.9);
+    // Breathing: about 30 breaths a minute, slower asleep; panting (fast and deep) after a hard landing.
+    a.pant *= Math.exp(-dt / 4);
+    a.breathPh += dt * 2 * Math.PI * ((a.sleep > 0.5 ? 0.33 : 0.5) + 1.4 * a.pant);
+    a.breathA = 0.01 + 0.004 * a.sleep + 0.016 * a.pant;
+    // Looking at the mouse: the head turns toward a point on the line under the cursor, in front of the head
+    // (so with the cursor on the cat itself, it looks out at you), within a cat's comfortable range.
+    let yawT = 0, pitchT = 0;
+    if (m.look && this.cat && this.cat.face) {
+      const hd = this.cat.face.head, hp = hd.getWorldPosition(new THREE.Vector3());
+      this.ray = this.ray || new THREE.Raycaster();
+      this.ray.setFromCamera(m.look, this.camera);
+      const T = this.ray.ray.at(0.6 * this.camera.position.distanceTo(hp), new THREE.Vector3());
+      const L = hd.parent.worldToLocal(T).sub(hd.position);
+      yawT = Math.max(-0.8, Math.min(0.8, Math.atan2(L.y, L.x)));
+      pitchT = Math.max(-0.5, Math.min(0.5, -Math.atan2(L.z, Math.hypot(L.x, L.y))));
+    }
+    a.lookY = ease(a.lookY, yawT, 0.18); a.lookP = ease(a.lookP, pitchT, 0.18);
     // Blinks every 2-6 s (now and then a double blink); ears twitch on their own clocks.
     if (m.alive && a.fear < 0.4 && a.sleep < 0.5) {
       if ((a.nextBlink -= dt) <= 0) { a.blinkT = 0; a.nextBlink = Math.random() < 0.2 ? 0.25 : 2 + Math.random() * 4; }
@@ -313,16 +424,30 @@ FC.Renderer = class {
     a.blinkT += dt;
     a.ears.forEach((e) => (e.t += dt));
     const blink = a.blinkT < 0.16 ? Math.sin((Math.PI * a.blinkT) / 0.16) : 0;
-    const shut = Math.max(blink, a.sleep);
+    const shut = Math.max(blink, a.sleep, 0.95 * a.yawn, 0.55 * a.pet);
     for (const c of [this.cat, this.twin]) {
       if (!c || !c.face) continue;
       const f = c.face, fr = a.fear;
       // eyes: squashed shut for a blink or a nap; pupils from slits to big round discs when frightened
-      f.eyes.forEach((e) => { e.g.scale.z = 1 - 0.9 * shut; e.pu.scale.set(0.9 + 0.15 * fr, 0.38 + 0.95 * fr, 1.25 + 0.15 * fr); });
+      f.eyes.forEach((e) => {
+        e.g.scale.z = 1 - 0.9 * shut; e.pu.scale.set(0.9 + 0.15 * fr, 0.38 + 0.95 * fr, 1.25 + 0.15 * fr);
+        if (c === this.cat) { e.g.rotation.z = e.rz + 0.3 * a.lookY; e.g.rotation.y = 0.3 * a.lookP; } // the eyes lead the head
+      });
+      // head (this cat only): turned to the mouse; down to the raised paw and nodding as it licks; tipped back to
+      // yawn; rubbing side to side while petted
+      if (c === this.cat) {
+        const lick = Math.sin(a.t * 2 * Math.PI * 3), g = a.groom, free = 1 - g;
+        f.head.rotation.set(0.22 * a.pet * Math.sin(a.t * 2 * Math.PI * 0.7),
+          a.lookP * free + g * (0.45 + 0.07 * lick) - 0.35 * a.yawn, a.lookY * free - 0.3 * g);
+        const open = Math.max(a.yawn, 0.3 * g * Math.max(0, lick));
+        f.mouth.visible = open > 0.03; f.mouth.scale.z = 0.05 + 1.5 * open;
+        f.tongue.visible = (g > 0.5 && lick > 0) || a.yawn > 0.4;
+        f.tongue.position.x = 0.07 + 0.007 * g * Math.max(0, lick);
+      }
       // ears: a quick flick (a twitch), folded back and flat when frightened, drooping a little when asleep
       f.ears.forEach((e, i) => {
         const tw = a.ears[i].t < 0.28 ? Math.sin((Math.PI * a.ears[i].t) / 0.28) : 0;
-        e.g.rotation.set(e.rx - e.side * (0.35 * tw + 0.15 * a.sleep), -0.9 * fr, 0);
+        e.g.rotation.set(e.rx - e.side * (0.35 * tw + 0.15 * a.sleep + 0.2 * a.pet), -0.9 * fr - 0.5 * a.yawn - 0.2 * a.pet, 0);
       });
       // whiskers: tips swept back along the face when frightened
       const w = f.whiskers, arr = w.attr.array;
@@ -332,10 +457,19 @@ FC.Renderer = class {
         arr[j + 5] = w.base[j + 5] + 0.012 * fr;
       }
       w.attr.needsUpdate = true;
+      // tail shape: puffed up (frightened), a question mark (curious), or at rest
+      const tm = c.tailMorph;
+      if (tm && (Math.abs(tm.q - a.quest) > 0.003 || Math.abs(tm.p - a.puff) > 0.003)) {
+        tm.q = a.quest; tm.p = a.puff;
+        const arr = tm.attr.array;
+        for (let j = 0; j < arr.length; j++) arr[j] = tm.rest[j] + tm.q * (tm.quest[j] - tm.rest[j]) + tm.p * (tm.puff[j] - tm.rest[j]);
+        tm.attr.needsUpdate = true; tm.geom.computeVertexNormals();
+        tm.tip.position.lerpVectors(tm.tipRest, tm.tipQuest, tm.q);
+      }
       // tail: a lazy side-to-side sway (slower and smaller while napping), raised up proudly after a perfect landing
       if (c.tailWag) {
         const sp = 1 - 0.6 * a.sleep;
-        c.tailWag.rotation.set(0, 0.75 * a.proud, a.sway * 0.28 * sp * Math.sin(a.t * 1.7 * sp) + a.proud * 0.12 * Math.sin(a.t * 6));
+        c.tailWag.rotation.set(0, 0.75 * a.proud * (1 - a.quest), a.sway * 0.28 * sp * Math.sin(a.t * 1.7 * sp) + a.proud * 0.12 * Math.sin(a.t * 6));
         if (m.curl > 0.001 && c.tailRest) { // turned from its rest line to lie flat along the inside of the curl (the cat's left)
           const q = new THREE.Quaternion().setFromUnitVectors(c.tailRest, new THREE.Vector3(0.55, 0.8, -0.25).normalize());
           c.tailWag.quaternion.premultiply(new THREE.Quaternion().slerp(q, m.curl));
@@ -363,6 +497,15 @@ FC.Renderer = class {
       sp.position.set(head.x + 0.07 * Math.cos(ang), head.y + 0.09 + 0.012 * Math.sin(ang * 2), head.z + 0.07 * Math.sin(ang));
       sp.material.opacity = Math.min(1, fx.t * 5) * Math.min(1, (3 - fx.t) * 2);
       sp.material.rotation = fx.t * 4;
+    });
+    // Petted: three little hearts float up from the head in turn.
+    fx.hearts.forEach((sp, i) => {
+      const u = fx.petT / 1.6 - i * 0.35;
+      sp.visible = u > 0 && u < 1;
+      if (!sp.visible) return;
+      sp.position.set(head.x + 0.03 * Math.sin(i * 2.1 + u * 4), head.y + 0.08 + 0.16 * u, head.z + 0.03 * Math.cos(i * 1.7));
+      sp.scale.setScalar(0.03 + 0.02 * u);
+      sp.material.opacity = Math.sin(Math.PI * u);
     });
     // The nap: three z's rising from the head in turn, drifting and growing as they fade.
     fx.zees.forEach((sp, i) => {
@@ -800,7 +943,7 @@ FC.Renderer = class {
     // the coat: the player's pick from the menu (this.coat), else the model's own
     const coat = this.coat || model.coat || { fur: "#e0883a", belly: "#f6f0e6", eyes: "#d9a21b" };
     const std = (o) => new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, ...o });
-    const fur = this.fur(coat.fur, 1);
+    const fur = coat.patches ? this.patchFur(coat) : this.fur(coat.fur, 1);
     const belly = this.fur(coat.belly, 2);
     const pink = std({ color: 0xe48a98, roughness: 0.7 });
     const black = std({ color: 0x111111, roughness: 0.3 });
@@ -867,6 +1010,7 @@ FC.Renderer = class {
     // Head on the front segment (features laid out for a 5.5 cm head, then scaled).
     const head = new THREE.Group();
     head.position.set(P.headX, 0, 0.03);
+    head.rotation.order = "ZYX"; // turned (looking about, grooming): yaw about up, then nod, then tilt
     head.scale.setScalar(P.headR / 0.055);
     if (lw > 0) { head.scale.y *= 1 + 0.18 * lw; head.scale.x *= 1 + 0.06 * lw; } // a broader face on the bigger sizes
     head.add(shadow(new THREE.Mesh(new THREE.SphereGeometry(0.055, 28, 20), fur)));
@@ -877,6 +1021,10 @@ FC.Renderer = class {
     nose.position.set(0.069, 0, -0.002); nose.scale.set(0.7, 1.2, 0.8);
     head.add(nose);
     const iris = std({ color: coat.eyes || "#d9a21b", roughness: 0.25 });
+    const tuftFur = std({ color: 0xf3eee4, roughness: 0.95 });
+    const EARS = { // radius and height of the outer ear, and how far it leans out (rad)
+      A: { r: 0.021, h: 0.045, out: 0.32 }, B: { r: 0.023, h: 0.043, out: 0.34 },
+      C: { r: 0.021, h: 0.049, out: 0.28 }, D: { r: 0.026, h: 0.063, out: 0.44 } };
     // Moving parts of the face, for the cat's expressions (setMood): eyes (blink, pupils), ears (twitch, fold back), whiskers.
     const face = { head, eyes: [], ears: [] };
     const white = std({ color: 0xf4f1ea, roughness: 0.3 });
@@ -892,14 +1040,23 @@ FC.Renderer = class {
       const glint = new THREE.Mesh(new THREE.SphereGeometry(0.0019, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }));
       glint.position.set(0.0122, side * -0.0025, 0.0032); eye.add(glint);
       head.add(eye);
-      face.eyes.push({ g: eye, pu });
-      // Ears: outer cone in fur (or points), pink inside.
+      face.eyes.push({ g: eye, pu, rz: eye.rotation.z });
+      // Ears: standing up from the top of the head and leaning out, each a cone flattened front to back, open to
+      // the front: a pink inside (the same cone, smaller, set just in front so its face runs parallel to the
+      // ear's front) and pale tufts of fur. Each cat its own: B's a little rounder, C's taller, the Siamese's big.
+      const E = coat.points ? EARS.D : EARS[model.id] || EARS.B;
       const ear = new THREE.Group();
-      ear.position.set(0.0, side * 0.03, 0.053);
-      ear.rotation.x = -side * 0.35;
-      ear.add(shadow(new THREE.Mesh(new THREE.ConeGeometry(0.021, 0.047, 12), points || fur)));
-      const inner = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.03, 10), pink);
-      inner.position.set(0.008, 0, -0.004); ear.add(inner);
+      ear.position.set(-0.004, side * 0.026, 0.046);
+      ear.rotation.order = "YXZ"; // lean out (x), then fold back (y, about the head's side-to-side axis)
+      ear.rotation.x = Math.PI / 2 - side * E.out; // (the cone's axis +y turned to stand up, +z)
+      const cone = (r, h, flat) => new THREE.ConeGeometry(r, h, 20).translate(0, h / 2, 0).scale(flat, 1, 1);
+      ear.add(shadow(new THREE.Mesh(cone(E.r, E.h, 0.55), points || fur)));
+      const inner = new THREE.Mesh(cone(E.r * 0.78, E.h * 0.8, 0.55), pink);
+      inner.position.x = 0.13 * E.r; ear.add(inner);
+      for (const t of [-1, 0, 1]) { // tufts
+        const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.0018, E.h * 0.38, 5).translate(0, E.h * 0.19, 0), tuftFur);
+        tuft.position.set(0.17 * E.r, t * 0.0035, 0.002); tuft.rotation.set(t * 0.35, 0, -0.55); ear.add(tuft);
+      }
       head.add(ear);
       face.ears.push({ g: ear, side, rx: ear.rotation.x });
     }
@@ -910,6 +1067,12 @@ FC.Renderer = class {
     const wg = new THREE.BufferGeometry(); wg.setAttribute("position", new THREE.Float32BufferAttribute(wpos, 3));
     head.add(new THREE.LineSegments(wg, new THREE.LineBasicMaterial({ color: 0xf2f2f0, transparent: true, opacity: 0.75 })));
     face.whiskers = { attr: wg.attributes.position, base: wpos.slice() };
+    // A mouth (opens to yawn) and a tongue (licking a paw, yawning), hidden until used.
+    const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.009, 14, 10), std({ color: 0x3a1216, roughness: 0.6 }));
+    mouth.position.set(0.068, 0, -0.031); mouth.scale.set(0.45, 1.1, 0.05); mouth.visible = false; head.add(mouth);
+    const tongue = new THREE.Mesh(new THREE.SphereGeometry(0.0065, 12, 8), pink);
+    tongue.position.set(0.07, 0, -0.035); tongue.scale.set(1.1, 0.9, 0.35); tongue.visible = false; head.add(tongue);
+    Object.assign(face, { mouth, tongue });
     front.add(head);
 
     // Tail on the back segment (visual only, massless in every model): thick at the base, tapering to the tip.
@@ -936,6 +1099,25 @@ FC.Renderer = class {
       }
     }
     tailGeom.computeVertexNormals();
+    // Two more shapes of the same tube, vertex for vertex: puffed up (every ring 1.8× wider: frightened) and a
+    // "question mark" (upright, the tip hooked over: curious, friendly). The drawn tail is blended between them.
+    const restPos = tp.array.slice(), puffPos = restPos.slice();
+    for (let i = 0; i <= TS; i++) {
+      tailCurve.getPointAt(i / TS, c);
+      for (let j = 0; j <= RS; j++) {
+        const o = 3 * (i * (RS + 1) + j);
+        for (let k = 0; k < 3; k++) puffPos[o + k] = c.getComponent(k) + 1.8 * (restPos[o + k] - c.getComponent(k));
+      }
+    }
+    const qCurve = new THREE.CatmullRomCurve3([[0, 0, 0], [-0.03, 0, 0.1], [-0.035, 0, 0.19], [-0.005, 0, 0.245], [0.03, 0, 0.23]]
+      .map((v) => new THREE.Vector3(...v).multiplyScalar(T.len / 0.29)));
+    const qGeom = new THREE.TubeGeometry(qCurve, TS, tr, RS), qp = qGeom.attributes.position;
+    for (let i = 0; i <= TS; i++) {
+      qCurve.getPointAt(i / TS, c);
+      for (let j = 0; j <= RS; j++) { const idx = i * (RS + 1) + j; q.fromBufferAttribute(qp, idx).sub(c).multiplyScalar(1 - 0.6 * (i / TS)).add(c); qp.setXYZ(idx, q.x, q.y, q.z); }
+    }
+    const questPos = qp.array.slice();
+    qGeom.dispose();
     // (the drawn tail sits in tailWag, which only the expressions move: a lazy sway, a proud flick; the physics' tail is tailG)
     const tailWag = new THREE.Group();
     tailWag.add(shadow(new THREE.Mesh(tailGeom, tailFur)));
@@ -945,6 +1127,8 @@ FC.Renderer = class {
     tailG.add(tailWag);
     back.add(tailG);
     const tailRest = along(1, 0).normalize(); // the tail's line at rest (curled up asleep, it is turned round from this)
+    const tailMorph = { attr: tp, geom: tailGeom, rest: restPos, puff: puffPos, quest: questPos, tip, tipRest: tip.position.clone(),
+      tipQuest: qCurve.getPointAt(1), q: 0, p: 0 };
 
     // Legs: one cylinder per leg segment, re-oriented each frame, with paws
     // and (jointed legs) a ball at each knee/elbow.
@@ -966,7 +1150,7 @@ FC.Renderer = class {
 
     root.add(...segs);
     this.scene.add(root);
-    this.cat = { root, segs, legs, model, tailG, tailWag, tailRest, face };
+    this.cat = { root, segs, legs, model, tailG, tailWag, tailRest, tailMorph, face, headLocal: [P.headX, 0, 0.03], headS: P.headR / 0.055 };
   }
 
   // Place the cat: R = cat-frame -> world rotation, pos = world COM position.
@@ -1005,19 +1189,27 @@ FC.Renderer = class {
   // Body segments and legs of a segmented cat at this shape (positions relative to its centre of mass).
   placeParts(cat, model, shape, com) {
     const { segs, legs } = cat;
-    const walk = cat === this.cat && this.walk && this.walk.amp > 0.001 ? this.walk : null;
+    const an = this.anim;
+    const posed = cat === this.cat && ((this.walk && this.walk.amp > 0.001) || (an && (an.flail > 0.01 || an.knead > 0.01 || an.groom > 0.01)));
+    // breathing: the body swells and settles a little, side to side and up and down (not along the spine)
+    const k = an ? 1 + an.breathA * Math.sin(an.breathPh) : 1;
     if (cat.tailG) cat.tailG.rotation.x = -(shape.tail || 0); // the tail's sweep, about the rump's long axis
     const geo = model.geometry(shape);
     const up = new THREE.Vector3(0, 1, 0);
-    let li = 0;
+    let li = 0, H = null;
+    const hs = geo.find((sg) => sg.head);
+    if (posed && hs && cat.headLocal) { // the head's centre in the cat frame (the grooming paw goes to it)
+      const R = hs.R, h = cat.headLocal;
+      H = [0, 1, 2].map((r) => hs.origin[r] + R[3 * r] * h[0] + R[3 * r + 1] * h[1] + R[3 * r + 2] * h[2]);
+    }
     geo.forEach((seg, i) => {
       const S = seg.R, o = [seg.origin[0] - com[0], seg.origin[1] - com[1], seg.origin[2] - com[2]];
-      segs[i].matrix.set(S[0], S[1], S[2], o[0], S[3], S[4], S[5], o[1], S[6], S[7], S[8], o[2], 0, 0, 0, 1);
+      segs[i].matrix.set(S[0], S[1] * k, S[2] * k, o[0], S[3], S[4] * k, S[5] * k, o[1], S[6], S[7] * k, S[8] * k, o[2], 0, 0, 0, 1);
       segs[i].matrixWorldNeedsUpdate = true;
       const toV = (p) => new THREE.Vector3(p[0] - com[0], p[1] - com[1], p[2] - com[2]);
       for (const l of seg.legs) {
         const { parts, knee, paw } = legs[li++];
-        const [kp, fp] = walk ? this.stepLeg(l, walk) : [l.knee, l.foot];
+        const [kp, fp] = posed ? this.legPose(l, H, cat.headS || 1) : [l.knee, l.foot];
         const pts = kp ? [toV(l.attach), toV(kp), toV(fp)] : [toV(l.attach), toV(fp)];
         parts.forEach((part, k) => {
           const d = pts[k + 1].clone().sub(pts[k]);
@@ -1044,6 +1236,33 @@ FC.Renderer = class {
     const narrow = 1 - 0.55 * w.amp;
     const move = (p, k) => p && [p[0] + k * dx, A[1] + (p[1] - A[1]) * narrow, p[2] + k * lift];
     return [move(l.knee, 0.55), move(l.foot, 1)];
+  }
+
+  // Every looks-only leg pose together: the walk, then paddling paws (falling), kneading and grooming on top.
+  legPose(l, H, hs) {
+    const an = this.anim, A = l.attach, front = A[0] > 0, left = A[1] > 0;
+    let [k, f] = this.walk && this.walk.amp > 0.001 ? this.stepLeg(l, this.walk) : [l.knee, l.foot];
+    k = k && k.slice(); f = f.slice();
+    if (an.flail > 0.01) { // falling: each paw paddles in a small quick circle on its own beat (1 cm: looks only)
+      const ph = an.t * 2 * Math.PI * 3.2 + (front ? 0 : 1.9) + (left ? 0 : 3.4), d = 0.011 * an.flail;
+      f[0] += d * Math.sin(ph); f[2] += d * Math.cos(ph);
+      if (k) { k[0] += 0.5 * d * Math.sin(ph); k[2] += 0.5 * d * Math.cos(ph); }
+    }
+    if (front && an.knead > 0.01) { // kneading: the fore paws press down in turn, about 1.5 times a second each
+      const lift = an.knead * 0.028 * Math.max(0, Math.sin(an.t * 2 * Math.PI * 1.5 + (left ? 0 : Math.PI)));
+      f[2] += lift; f[0] += 0.3 * lift;
+      if (k) { k[2] += 0.6 * lift; k[0] += 0.5 * lift; }
+    }
+    if (front && !left && an.groom > 0.01 && H) { // grooming: the right fore paw raised to the (lowered) mouth
+      const g = an.groom * an.groom * (3 - 2 * an.groom);
+      const F = [H[0] + 0.05 * hs, H[1] - 0.008 * hs, H[2] - 0.075 * hs];
+      for (let i = 0; i < 3; i++) f[i] += (F[i] - f[i]) * g;
+      if (k) {
+        const K = [(A[0] + F[0]) / 2 + 0.035, (A[1] + F[1]) / 2, (A[2] + F[2]) / 2 - 0.045];
+        for (let i = 0; i < 3; i++) k[i] += (K[i] - k[i]) * g;
+      }
+    }
+    return [k, f];
   }
 
   // ---------- size comparison: a second cat of another size, beside the first, making the same moves ----------

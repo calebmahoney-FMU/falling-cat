@@ -81,6 +81,8 @@
     ["blue", "Blue-grey", { fur: "#7b8592", belly: "#8d97a3", eyes: "#6db35a" }],
     ["white", "White", { fur: "#f2efe9", belly: "#faf8f3", eyes: "#4b8fd9" }],
     ["siamese", "Siamese", { fur: "#eadfca", belly: "#f7f1e6", eyes: "#3b82d6", points: "#4a3426" }],
+    ["calico", "Calico", { fur: "#f4efe6", belly: "#f8f4ec", eyes: "#c9a227", patches: ["#d9792b", "#2a2522"] }],
+    ["tortie", "Tortoiseshell", { fur: "#1e1917", belly: "#2b2420", eyes: "#d8a23a", patches: ["#d0701f", "#e8b070", "#8e3a14"], mottle: true }],
   ];
   let coatId = store.get("coat", "own");
   if (!COATS.some(([id]) => id === coatId)) coatId = "own";
@@ -306,6 +308,7 @@
     controls.enabled = !demo;
     game.pilotMem = {};
     game.phase = "falling";
+    if (FC.sound && !(game.mode === "watch" && zeroG())) FC.sound.meow(); // a startled "mrow!" as it drops
     game.t = 0;
     game.vy = 0;
     if (game.mode === "watch" && zeroG()) {
@@ -366,6 +369,7 @@
     game.phase = "absorbing";
     renderer.landingPuff(game.pos[0], game.pos[2], game.absorb.impact); // dust puff, bigger for a harder hit
     if (FC.sound) FC.sound.thump(game.absorb.impact); // and a thump, louder for a harder hit
+    renderer.breathe(Math.min(1, game.absorb.impact / 30)); // out of breath for a while after a hard one
   }
 
   function absorbStep(simDt) {
@@ -972,9 +976,28 @@
   // The bored cat: left alone on the menu (no mouse, touch or key), after game.idle.walk seconds it gets up and walks
   // once round in a circle, then curls up and is asleep by game.idle.sleep seconds; any movement wakes it.
   // (Looks only, for every model: A's spine only twists, so A lies down straight with its legs tucked in.)
-  game.idle = { walk: 8.5, sleep: 15 };
-  const WALK = { r: 0.16, v: 0.22, stride: 0.05 }; // circle radius (m), walking speed (m/s), paw stride amplitude (m)
-  let lastActive = performance.now(), purrUntil = 0;
+  // Before that it may stop to wash a paw (from 2.5 to 5.8 s idle); after the walk it kneads the ground before
+  // curling up; woken from its nap, it gets up, stretches with its back arched and yawns, then says "mrrp?".
+  game.idle = { walk: 7, sleep: 15 };
+  const WALK = { r: 0.16, v: 0.25, stride: 0.05 }; // circle radius (m), walking speed (m/s), paw stride amplitude (m)
+  let lastActive = performance.now(), purrUntil = 0, petUntil = 0;
+  // The mouse, for the cat's eyes (it watches the cursor) and for petting (a click on the cat, not a drag).
+  let mouse = null, press = null;
+  const ndc = (x, y) => {
+    const r = renderer.renderer.domElement.getBoundingClientRect();
+    return new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+  };
+  addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") mouse = { x: e.clientX, y: e.clientY }; }, { passive: true });
+  document.addEventListener("pointerleave", () => (mouse = null));
+  renderer.renderer.domElement.addEventListener("pointerdown", (e) => (press = { x: e.clientX, y: e.clientY, t: performance.now() }));
+  renderer.renderer.domElement.addEventListener("pointerup", (e) => {
+    const p = press; press = null;
+    if (!p || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 6 || performance.now() - p.t > 450) return; // a drag turns the view
+    if (!(menu.open || game.phase === "landed" || game.phase === "ready")) return;
+    if (!renderer.hitCat(ndc(e.clientX, e.clientY))) return;
+    renderer.pet();
+    petUntil = performance.now() + 2800;
+  });
   for (const ev of ["pointermove", "pointerdown", "keydown", "wheel", "touchstart"])
     addEventListener(ev, () => (lastActive = performance.now()), { capture: true, passive: true });
 
@@ -995,7 +1018,8 @@
     // coats: a swatch is the fur over the belly (a tabby's stripes, a Siamese's dark points); "own" shows this model's coat
     const swatch = (c) => {
       const k = c || game.model.coat || COATS[1][2];
-      const top = k.stripes ? `repeating-linear-gradient(100deg, ${k.fur} 0 4px, ${k.stripes} 4px 7px)`
+      const top = k.patches ? `radial-gradient(circle at 28% 30%, ${k.patches[0]} 22%, transparent 24%), radial-gradient(circle at 72% 48%, ${k.patches[1]} 19%, transparent 21%), radial-gradient(circle at 45% 70%, ${k.patches[k.patches.length - 1]} 12%, transparent 14%), ${k.fur}`
+        : k.stripes ? `repeating-linear-gradient(100deg, ${k.fur} 0 4px, ${k.stripes} 4px 7px)`
         : k.points ? `radial-gradient(circle at 50% 0, ${k.points} 30%, ${k.fur} 32%)` : k.fur;
       return `background:linear-gradient(to bottom, transparent 64%, ${k.belly} 64%), ${top}`;
     };
@@ -1106,9 +1130,17 @@
   function menuPreview(realDt) {
     const idle = (performance.now() - lastActive) / 1000, LAP = 2 * Math.PI;
     if (menu.state === "turn" && idle > game.idle.walk) { menu.state = "walk"; menu.turned = 0; }
-    if (menu.state === "curl" && idle < 0.5) { // woken up
-      menu.state = "turn";
-      if (menu.nap > 0.7 && FC.sound) FC.sound.mrrp();
+    if (menu.state === "curl" && idle < 0.5) { menu.state = menu.nap > 0.7 ? "wake" : "turn"; menu.wakeT = 0; } // woken up
+    if (menu.state === "knead") { // treading the ground before lying down (any movement and it gives up)
+      menu.kneadT += realDt;
+      if (idle < 0.5) menu.state = "turn"; else if (menu.kneadT > 1.4) menu.state = "curl";
+    }
+    let stretch = 0;
+    if (menu.state === "wake") { // up, a long arched-back stretch with a yawn, then a questioning "mrrp?"
+      const t = (menu.wakeT += realDt);
+      stretch = t > 0.35 && t < 1.75 ? Math.sin((Math.PI * (t - 0.35)) / 1.4) : 0;
+      if (t >= 1.6 && !menu.mrrp) { menu.mrrp = true; if (FC.sound) FC.sound.mrrp(); }
+      if (t > 1.9) { menu.state = "turn"; menu.mrrp = false; }
     }
     let ampTo = 0;
     if (menu.state === "walk") {
@@ -1123,20 +1155,23 @@
       menu.angle += dTurn / 2;
       menu.turned += dTurn;
       menu.step += (v * realDt) / (2 * Math.PI * WALK.stride); // paws keep pace with the ground
-      if (menu.turned >= LAP - 1e-6) { menu.state = idle > game.idle.walk ? "curl" : "turn"; menu.x = menu.z = 0; }
+      if (menu.turned >= LAP - 1e-6) { menu.state = idle > game.idle.walk ? "knead" : "turn"; menu.kneadT = 0; menu.x = menu.z = 0; }
     }
     menu.amp += (ampTo - menu.amp) * (1 - Math.exp(-realDt / 0.25));
     if (menu.state === "walk" && menu.amp < 0.05) menu.amp = 0.05; // (gets it moving)
     renderer.setWalk(menu.step, menu.amp);
     const curl = menu.state === "curl";
-    menu.nap += ((curl ? 1 : 0) - menu.nap) * (1 - Math.exp(-realDt / (curl ? 0.45 : 0.3))); // curls up, jumps up quickly
+    menu.nap += ((curl ? 1 : 0) - menu.nap) * (1 - Math.exp(-realDt / (curl ? 0.45 : 0.22))); // curls up, jumps up quickly
     if (menu.state === "turn") menu.angle += realDt * 0.35 * (1 - menu.nap);
     let s = neutralShape();
-    s.front = s.back = 0.85 - 0.8 * menu.nap; // legs folded under: lying on its belly
-    if ("knees" in s) s.knees = 0.15;
-    // curled round to its left, nose toward its tail (a bendable spine only; the tail is wrapped round by setMood's curl)
-    if (game.model.bendable !== false) {
-      const c = { bend: 1.74 * menu.nap, dir: Math.PI / 2 }; // (1.74 rad = 100°, the spine's limit)
+    s.front = s.back = 0.85 - 0.8 * menu.nap + 0.15 * stretch; // legs folded under: lying on its belly; straight out to stretch
+    if ("knees" in s) s.knees = 0.15 * (1 - stretch);
+    // curled round to its left, nose toward its tail (the tail is wrapped round by setMood's curl); stretching,
+    // the back arched up (bent toward the belly). A bendable spine only: A just tucks its legs and straightens them.
+    // (the two bends add as vectors, bend toward dir, so getting up blends smoothly into the stretch)
+    if (game.model.bendable !== false && (menu.nap > 0.001 || stretch > 0)) {
+      const bx = 0.6 * stretch, by = 1.74 * menu.nap; // toward the belly (arch), toward its left (curl; 1.74 rad = 100°, the limit)
+      const c = { bend: Math.min(1.74, Math.hypot(bx, by)), dir: Math.atan2(by, bx) };
       s = game.model.split ? game.model.split({ ...game.model.combine(s), ...c }) : { ...s, ...c };
     }
     game.shape = s;
@@ -1192,13 +1227,20 @@
     renderer.setWind(!menu.open && game.phase === "falling" ? game.vy : 0); // wind streaks grow with falling speed
     if (FC.sound) {
       FC.sound.wind(!menu.open && !game.paused && game.phase === "falling" ? game.vy * Math.min(1, simSpeed() * 2 + 0.3) : 0); // and the wind's roar
-      FC.sound.purr(menu.open && renderer.mood && renderer.mood.sleep > 0 ? 1 : now < purrUntil && !menu.open ? 0.7 : 0); // asleep, or pleased with a perfect landing
+      FC.sound.purr(menu.open && renderer.mood && renderer.mood.sleep > 0 ? 1 : now < petUntil ? 0.9 : now < purrUntil && !menu.open ? 0.7 : 0); // asleep, petted, or pleased with a perfect landing
     }
     // The cat's face and tail: frightened while falling (wide pupils, ears back), uneasy floating in zero g; blinking,
     // ear twitches and a lazy tail on the menu and after landing; asleep when the menu has been left alone.
-    const falling = !menu.open && game.phase === "falling";
+    const falling = !menu.open && game.phase === "falling", idleS = (now - lastActive) / 1000;
     renderer.setMood({ fear: falling ? 1 : !menu.open && game.phase === "float" ? 0.5 : 0, alive: !falling,
-      sway: menu.open || game.phase === "landed", curl: menu.open ? menu.nap : 0, sleep: menu.open && menu.state === "curl" && (performance.now() - lastActive) / 1000 > game.idle.sleep - 0.6 ? 1 : 0 });
+      sway: menu.open || game.phase === "landed", curl: menu.open ? menu.nap : 0, sleep: menu.open && menu.state === "curl" && idleS > game.idle.sleep - 0.6 ? 1 : 0,
+      // watching the mouse (on the menu, up and about, and after landing), washing a paw, kneading, yawning,
+      // paddling its paws in the air while falling, and its tail up in a question mark on the menu
+      look: mouse && ((menu.open && (menu.state === "turn" || menu.state === "walk") && menu.nap < 0.2) || (!menu.open && game.phase === "landed")) ? ndc(mouse.x, mouse.y) : null,
+      groom: menu.open && menu.state === "turn" && menu.nap < 0.1 && idleS > 2.5 && idleS < 5.8,
+      knead: menu.open && menu.state === "knead",
+      yawn: menu.open && menu.state === "wake" && menu.wakeT > 0.45 && menu.wakeT < 1.55,
+      flail: falling, question: menu.open && (menu.state === "turn" || menu.state === "walk" || menu.state === "wake") });
     renderer.setTargetY(menu.open ? MENU_TARGET_Y : Math.max(0.35, game.pos[1]), true, realDt);
     renderer.render();
     controls.show(game.shape);
