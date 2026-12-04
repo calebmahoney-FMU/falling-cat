@@ -1228,6 +1228,7 @@
       controls.enabled = true;
       controls.targets = { ...game.shape };
     }
+    renderer.frozen = !menu.open && !!game.paused;
     renderer.updateCat(game.shape, game.R, game.pos);
     renderer.setCom($("com-on").checked && !menu.open);
     renderer.setBackground($("bg-on").checked || menu.open);
@@ -1337,7 +1338,8 @@
     // the markers of the plots switched on (any combination) and the one under the mouse; none chosen, none drawn
     const which = plots.active;
     if (!show || !which.size || game.phase === "landed" || game.phase === "absorbing") return renderer.setMarkers(null);
-    const now = performance.now(), fade = Math.exp(-Math.min(0.1, (now - (markHold.t || now)) / 1000) / 0.6);
+    // (paused, the held markers don't fade: they stay as they were at the moment of pausing)
+    const now = performance.now(), fade = game.paused ? 1 : Math.exp(-Math.min(0.1, (now - (markHold.t || now)) / 1000) / 0.6);
     markHold.t = now;
     const R = game.R, col = (j) => [R[j], R[3 + j], R[6 + j]]; // body axes in the world: x̂ (long axis), ŷ, ẑ (back)
     const tilt = Math.acos(Math.max(-1, Math.min(1, R[5]))) / deg;
@@ -1380,14 +1382,11 @@
     // signed, like the plot); none at all once the (held, fading) value would read 0.0, so a still cat shows no arrows
     const parts = momentumArrows ? [] : info.map((p, i) => ({ pos: v.add(game.pos, mv(R, p.cm)), dir: v.scale(col(ax), markHold.sign[i]),
       size: markHold.L[i] < 5e-5 ? 0 : markHold.L[i] / maxL, color: p.color, name: `${names[i]} ${(Math.abs(p.L) < 5e-5 ? 0 : p.L * 1e3).toFixed(1)}` }));
-    // inertia rings: a ring around the long axis, level with each part, labelled with I, whose radius is
-    // proportional to I on one scale shared by both parts (the I plot's: its largest value in the window → 18 cm),
-    // so the bigger ring is always the part that is harder to spin, and a ring grows as its part's mass moves out.
-    // (Not the radius of gyration √(I/m): that shows how spread out a part's mass is, but a light part held far
-    // out, like Model 0's leg, would get the bigger ring with the smaller I.)
+    // inertia rings: a thin ring round the long axis (the axis each I is taken about, drawn dashed), level with each
+    // part, labelled with its I. All the same size (10 cm): the ring shows which axis and which part, the label how
+    // much (sizes scaled to I only repeated the numbers, and less exactly).
     const inames = pair === "fb" ? ["front", "back"] : pair === "bt" ? ["body", "tail"] : ["body", legW];
-    const Imax = Math.max(1e-9, info[0].I, info[1].I, ...S.map((q) => (q.I[pair] ? Math.max(q.I[pair][0], q.I[pair][1]) : 0)));
-    const inertia = info.map((p, i) => ({ center: v.add(game.pos, v.scale(x, p.cm[0])), axis: x, k: (0.18 * p.I) / Imax,
+    const inertia = info.map((p, i) => ({ center: v.add(game.pos, v.scale(x, p.cm[0])), axis: x, k: 0.1,
       color: p.color, name: `I ${inames[i]} ${(p.I * 1e3).toFixed(1)}` }));
     renderer.setMarkers({ com: game.pos, up: col(2), tilt, axis: markHold.axis ? mv(R, markHold.axis) : null, speed,
       turnStrength: Math.min(1, markHold.speed / 60), parts, inertia, spins, show: which });

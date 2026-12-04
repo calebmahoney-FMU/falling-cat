@@ -856,13 +856,22 @@ FC.Renderer = class {
       mk.turnMat.opacity = 0.2 + 0.4 * Math.min(1, m.turnStrength ?? 1);
       label(mk.turnLabel, `ω ${Math.round(m.speed)}°/s`);
     }
-    // Moment of inertia: for each part, a ring around the long axis, level with the part, of radius k
-    // proportional to its I (game.js sets the shared scale); the ring grows when mass moves away from the axis
-    (m.inertia || []).forEach((q, i) => {
+    // Moment of inertia: the axis each I is taken about (dashed, through and a little beyond both rings), and for
+    // each part a thin ring round that axis, level with the part, all the same size: the ring marks the axis and the
+    // part, its label gives the value
+    const Iq = m.inertia || [];
+    mk.Iaxis.visible = Iq.length > 0;
+    if (Iq.length) {
+      const c0 = V(Iq[0].center), c1 = V(Iq[Iq.length - 1].center), ax = V(Iq[0].axis).normalize();
+      mk.Iaxis.position.copy(c0).add(c1).multiplyScalar(0.5);
+      mk.Iaxis.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), ax);
+      mk.Iaxis.scale.set(1, 1, (c0.distanceTo(c1) / 2 + 0.16) / 0.35);
+    }
+    Iq.forEach((q, i) => {
       const ring = mk.I[i], lab = mk.Ilabels[i], k = Math.max(0.01, Math.min(0.4, q.k));
       ring.visible = lab.visible = true;
       if (Math.abs(k - (ring.userData.k || 0)) > 0.002) { // rebuild only when the radius changes
-        ring.userData.k = k; ring.geometry.dispose(); ring.geometry = new THREE.TorusGeometry(k, 0.0028, 6, 64);
+        ring.userData.k = k; ring.geometry.dispose(); ring.geometry = new THREE.TorusGeometry(k, 0.002, 6, 64);
       }
       ring.material.color.set(q.color); lab.material.opacity = 0.8;
       const ax = V(q.axis).normalize();
@@ -905,7 +914,7 @@ FC.Renderer = class {
       mk.arc.visible = mk.arc.visible && tiltOn;
       if (!m.show.has("speed")) mk.spins.forEach((g, i) => (g.visible = mk.spinLabels[i].visible = false));
       if (!m.show.has("L")) mk.L.forEach((a, i) => (a.visible = mk.Llabels[i].visible = false));
-      if (!m.show.has("I")) mk.I.forEach((r, i) => (r.visible = mk.Ilabels[i].visible = false));
+      if (!m.show.has("I")) { mk.I.forEach((r, i) => (r.visible = mk.Ilabels[i].visible = false)); mk.Iaxis.visible = false; }
     }
 
     function label(sprite, text, color) {
@@ -986,8 +995,9 @@ FC.Renderer = class {
     top(turn);
     // angular momentum
     const L = [arrow(0xf29a3a), arrow(0x5fb3f0)], Llabels = [sprite("#f29a3a"), sprite("#5fb3f0")];
-    // moment of inertia rings (radius set each frame)
-    const I = [0, 1].map(() => top(new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.0028, 6, 64), mat(0xffffff)))), Ilabels = [sprite("#f29a3a"), sprite("#5fb3f0")];
+    // moment of inertia: a thin ring round the axis for each part (all the same size), and the axis itself, dashed
+    const I = [0, 1].map(() => top(new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.002, 6, 64), mat(0xffffff)))), Ilabels = [sprite("#f29a3a"), sprite("#5fb3f0")];
+    const Iaxis = top(dashes(-0.35, 0.35, Object.assign(mat(0x8f6bff), { opacity: 0.95 }), true)); // the I plot's violet, deeper: it shows on a white coat
     // each part's angular velocity: a small 270° ring with an arrowhead around the axis, level with the part
     const spinOf = () => {
       const g = new THREE.Group(), sm = mat(0xffffff), rr = 0.07;
@@ -997,9 +1007,9 @@ FC.Renderer = class {
       g.add(ring, head); g.userData.mat = sm; return top(g);
     };
     const spins = [spinOf(), spinOf()], spinLabels = [sprite("#f29a3a"), sprite("#5fb3f0")];
-    group.add(up, back, arc, upLabel, tiltLabel, turn, ...L, ...Llabels, ...I, ...Ilabels, ...spins, ...spinLabels);
+    group.add(up, back, arc, upLabel, tiltLabel, turn, ...L, ...Llabels, ...I, ...Ilabels, Iaxis, ...spins, ...spinLabels);
     this.scene.add(group);
-    return { group, up, upLabel, back, arc, tiltLabel, turn, turnLabel, turnMat: cm, L, Llabels, I, Ilabels, spins, spinLabels };
+    return { group, up, upLabel, back, arc, tiltLabel, turn, turnLabel, turnMat: cm, L, Llabels, I, Ilabels, Iaxis, spins, spinLabels };
   }
 
   // Build the cat visual for a model whose geometry() returns body segments.
@@ -1547,7 +1557,9 @@ FC.Renderer = class {
   }
 
   render() {
-    const now = performance.now(), dt = Math.min(0.05, (now - this.lastT) / 1000);
+    // frozen (the game paused): the cat's own motions (paddling paws, ears, tail, blinks), the wind streaks, the
+    // clouds and the grass all hold still too, a true still frame; the view can still be turned and zoomed
+    const now = performance.now(), dt = this.frozen ? 0 : Math.min(0.05, (now - this.lastT) / 1000);
     this.lastT = now;
     const { theta, phi, dist, target } = this.orbit;
     const camY = Math.max(0.05, target.y + dist * Math.cos(phi));
