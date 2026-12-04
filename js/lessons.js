@@ -178,8 +178,8 @@ FC.lessons = (function () {
         const If = (Ix(0) + Ix(2)) * 1e3, Ib = Ix(1) * 1e3, wf = If ? a / If / deg : 0, wb = Ib ? c / Ib / deg : 0;
         const w = (x) => (Math.abs(x) < 0.5 ? "0" : f(x));
         return viz.balance(a, c, mem.scale, ["front + leg", "back"]) +
-          `<div class="lv-eq"><var>I</var><sub>f</sub><var>ω</var><sub>f</sub> = −<var>I</var><sub>b</sub><var>ω</var><sub>b</sub><br>
-          ${f(If, 2)} × ${w(wf)}°/s = −${f(Ib, 2)} × ${w(wb)}°/s <small>(I in 10⁻³ kg·m²)</small></div>` +
+          `<div class="lv-eq"><var class="vI">I</var><sub>f</sub><var>ω</var><sub>f</sub> = −<var class="vI">I</var><sub>b</sub><var>ω</var><sub>b</sub><br>
+          ${f(If, 2)} × ${w(wf)}°/s = −${f(Ib, 2)} × ${w(wb)}°/s <small>(<var class="vI">I</var> in 10⁻³ kg·m²)</small></div>` +
           `<div class="lv-note">Back half turned <b>${f(api.net()[0] / deg)}°</b> from the ghost</div>`;
       },
       // The halves turn opposite ways about the shared axis; together they make up the twist ψ.
@@ -187,8 +187,8 @@ FC.lessons = (function () {
         const back = Math.abs(mem.net / deg), front = mem.psi / deg - back;
         return `You twisted the halves ${f(mem.psi / deg)}° apart. The back half turned <b>${f(back)}°</b> one way, but the front half,
           which carries the leg, only <b>${f(front)}°</b> the other way: its leg gives it more moment of inertia (lesson 1), so it is harder to turn. Their angular momenta
-          were still equal and opposite, <var>I</var><sub>f</sub><var>ω</var><sub>f</sub> = −<var>I</var><sub>b</sub><var>ω</var><sub>b</sub>, so the total stayed exactly zero
-          and the half with more <var>I</var> turned less. Untwisting undid it, and the body ended up right back on its ghost.`;
+          were still equal and opposite, <var class="vI">I</var><sub>f</sub><var>ω</var><sub>f</sub> = −<var class="vI">I</var><sub>b</sub><var>ω</var><sub>b</sub>, so the total stayed exactly zero
+          and the half with more <var class="vI">I</var> turned less. Untwisting undid it, and the body ended up right back on its ghost.`;
       },
     },
     {

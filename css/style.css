@@ -693,3 +693,7 @@ section.folded #controls, section.folded #neutral, section.folded #keys-hint, se
   gap: 6px; border-radius: 8px; background: var(--panel-2); backdrop-filter: none; }
 #panel #speedbar input[type=range] { flex: 1 1 auto; width: auto; min-width: 0; }
 #panel #speed-bar-out { min-width: 40px; font-size: 12.5px; }
+
+/* the moment of inertia's I in a serif face (as on the physics page), so it has its top and bottom bars and
+   can't be mistaken for a lower-case l (Georgia: a real italic with clear bars) */
+var.vI { font-family: Georgia, Cambria, "Noto Serif", "Times New Roman", serif; font-style: italic; }

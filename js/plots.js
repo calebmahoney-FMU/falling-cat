@@ -29,7 +29,7 @@ FC.Plots = class {
       <span class="pl-title">${title} <span class="pl-unit">${unit}</span></span><div class="pl-legend"></div></div><canvas></canvas></div>`;
     const tip = " · Tap or click to show it on the body (any combination); point at it for a quick look";
     container.innerHTML = `<button class="pl-all" type="button">Show all on body</button>` +
-      block("I", `<i class="pl-sw" style="--c:#c3a6ff"></i>Moment of inertia <var>I</var>`, "10⁻³ kg·m²",
+      block("I", `<i class="pl-sw" style="--c:#c3a6ff"></i>Moment of inertia <var class="vI">I</var>`, "10⁻³ kg·m²",
         "How hard each part is to spin about the body's long axis: mass far from the axis counts more" + tip) +
       block("speed", `<i class="pl-sw" style="--c:#79e3ff"></i>Angular velocity <var>ω</var>`, "°/s",
         "How fast each part turns about the axis: ω = L / I, the average rate its mass circles the axis (so L = Iω for each part)" + tip) +

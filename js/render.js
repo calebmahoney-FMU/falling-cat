@@ -930,11 +930,19 @@ FC.Renderer = class {
       s.userData.draw = (text, color = defColor) => {
         const g = c.getContext("2d");
         g.clearRect(0, 0, 256, 64);
-        g.font = "600 30px system-ui, sans-serif";
-        const w = Math.min(250, g.measureText(text).width + 24);
+        const SANS = "600 30px system-ui, sans-serif", SERIF = 'italic 600 32px Georgia, Cambria, "Noto Serif", "Times New Roman", serif';
+        // a label for the moment of inertia ("I front 11.5"): its I in a serif face, with its top and bottom bars,
+        // so it isn't read as a lower-case l
+        const lead = /^I /.test(text) ? "I" : "", rest = lead ? text.slice(1) : text;
+        g.font = SERIF; const wl = lead ? g.measureText(lead).width + 2 : 0;
+        g.font = SANS; const wr = g.measureText(rest).width;
+        const w = Math.min(250, wl + wr + 24);
         g.fillStyle = "rgba(18, 21, 28, 0.8)";
         g.beginPath(); if (g.roundRect) g.roundRect(128 - w / 2, 10, w, 44, 22); else g.rect(128 - w / 2, 10, w, 44); g.fill();
-        g.fillStyle = color; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(text, 128, 33);
+        g.fillStyle = color; g.textAlign = "left"; g.textBaseline = "middle";
+        const x0 = 128 - (wl + wr) / 2;
+        if (lead) { g.font = SERIF; g.fillText(lead, x0, 33); }
+        g.font = SANS; g.fillText(rest, x0 + wl, 33);
         tex.needsUpdate = true;
       };
       return s;
