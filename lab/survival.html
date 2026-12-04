@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Survival map run</title>
+<style>
+  body { font: 14px system-ui, sans-serif; padding: 20px; background: #12151c; color: #e8ebf1; }
+  .bar { height: 14px; background: #232a37; border-radius: 7px; overflow: hidden; width: 520px; margin: 10px 0; }
+  .bar div { height: 100%; width: 0; background: #f29a3a; }
+  pre { color: #9aa4b5; }
+</style>
+</head>
+<body>
+<h2>Survival map: batch run</h2>
+<p id="status">Preparing…</p>
+<div class="bar"><div id="bar"></div></div>
+<pre id="log"></pre>
+<script src="pool.js"></script>
+<script>
+// Grid of drops for each model with the rule-based reflex and air drag.
+// Roll is run 0..180° only: the cat is left-right symmetric, so -roll mirrors +roll.
+// Heights reach 25 m because model A (twist-only spine) needs ~13 m to turn over from upside down.
+// ?models=D runs only those models and merges them into the saved map (same grid).
+const ONLY = new URLSearchParams(location.search).get("models");
+const GRID = {
+  model: ONLY ? ONLY.split(",") : ["A", "B", "C", "D"],
+  roll: Array.from({ length: 37 }, (_, i) => i * 5),
+  pitch: [-40, -30, -20, -10, 0, 10, 20, 30, 40],
+  height: [...Array.from({ length: 18 }, (_, i) => +(0.3 + 0.1 * i).toFixed(1)), 2.5, 3, 4, 5, 6, 8, 10, 12.5, 15, 20, 25],
+  delay: Array.from({ length: 11 }, (_, i) => i * 20),
+};
+const jobs = [];
+for (const model of GRID.model)
+  for (const delay of GRID.delay)
+    for (const height of GRID.height)
+      for (const pitch of GRID.pitch)
+        for (const roll of GRID.roll)
+          jobs.push({ model, opts: { roll, pitch, height, delay: delay / 1000, drag: true, h: 1e-3 } });
+
+const $ = (id) => document.getElementById(id);
+const pool = new Lab.Pool();
+const t0 = performance.now();
+$("status").textContent = `${jobs.length} drops on ${pool.workers.length} worker threads…`;
+pool.run(jobs, 16, (done, total) => {
+  const el = (performance.now() - t0) / 1000;
+  $("bar").style.width = `${(100 * done) / total}%`;
+  $("status").textContent = `${done} / ${total} drops · ${el.toFixed(0)} s elapsed · ~${((el / done) * (total - done)).toFixed(0)} s left`;
+}).then(async (results) => {
+  // Only the columns results.html uses, to keep the file (~300k rows) manageable.
+  const fields = ["model", "roll", "pitch", "height", "delay", "worst", "t", "impact", "rightedAt"];
+  const rows = jobs.map((j, i) => {
+    const r = results[i] || {};
+    const o = j.opts;
+    const n = (x, d = 2) => (x == null ? null : +x.toFixed(d));
+    return [j.model, o.roll, o.pitch, o.height, Math.round(o.delay * 1000), n(r.worst, 1), n(r.t, 3), n(r.impact, 0), n(r.rightedAt, 3)];
+  });
+  const secs = (performance.now() - t0) / 1000;
+  let all = rows, models = GRID.model, total = secs;
+  if (ONLY) {
+    // Keep the other models' rows from the saved map (it must use the same grid and columns).
+    const prev = await fetch("results/survival.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    if (prev && JSON.stringify(prev.fields) === JSON.stringify(fields)) {
+      all = [...prev.rows.filter((r) => !GRID.model.includes(r[0])), ...rows];
+      models = [...new Set([...prev.grid.model, ...GRID.model])].sort();
+      total = (prev.seconds || 0) + secs;
+    }
+  }
+  await Lab.save("survival", { created: new Date().toISOString(), seconds: total,
+    reflex: "B/C: v2 (legs tucked while > 45° of roll to go); A: alternating tuck-and-turn cycles; D: combined-spine reflex",
+    grid: { ...GRID, model: models }, fields, rows: all });
+  $("status").textContent = `Done: ${jobs.length} drops in ${secs.toFixed(0)} s. ${Lab.savedNote("survival")} (${all.length} rows)`;
+  window.surv = { fields, rows: all, secs };
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reflex experiment run</title>
+<style>
+  body { font: 14px system-ui, sans-serif; padding: 20px; background: #12151c; color: #e8ebf1; }
+  table { border-collapse: collapse; margin-top: 10px; }
+  td, th { padding: 4px 10px; border-bottom: 1px solid #313a4b; text-align: right; font-variant-numeric: tabular-nums; }
+  th { color: #9aa4b5; font-weight: 500; }
+</style>
+</head>
+<body>
+<h2>Can the reflex learn from the optimizer?</h2>
+<p id="status">Running…</p>
+<table id="table"></table>
+<script src="pool.js"></script>
+<script>
+// Lowest height for a perfect landing (feet < 20°, spine < 25°, legs > 0.7),
+// pitch 0, no delay, with air, found by bisection for each reflex variant.
+const VARIANTS = [
+  ["reflex", null, "Reflex (current)"],
+  ["tuck", "reflexTuck", "+ legs tucked while rolling"],
+  ["tuckTwistPlus", "reflexTuckTwistPlus", "+ tucked, twist +100°"],
+  ["tuckTwistMinus", "reflexTuckTwistMinus", "+ tucked, twist −100°"],
+  ["tuck45", "reflexTuck45", "+ tucked while > 45° to go"],
+  ["tuck60", "reflexTuck60", "+ tucked while > 60° to go"],
+  ["tuck90", "reflexTuck90", "+ tucked while > 90° to go"],
+];
+const ROLLS = [30, 60, 90, 120, 150, 180];
+const pool = new Lab.Pool();
+const ok = (r) => r && r.worst < 20 && r.bend < 25 && r.legs > 0.7;
+const $ = (id) => document.getElementById(id);
+
+// ?models=A runs only those models and keeps the saved rows for the others.
+// Models A (twist-only spine) and D (two spine joints) only run their own reflex: the
+// variants below steer a single bend/twist, which is how models B and C are built.
+const MODELS = (new URLSearchParams(location.search).get("models") || "B,C").split(",");
+const twistOnly = (m) => m === "A" || m === "D"; // reflex only
+
+// Bisection for all (model, variant, roll) in parallel: each round runs one drop per case.
+(async () => {
+  const cases = [];
+  for (const model of MODELS)
+    for (const [key, pilotName] of twistOnly(model) ? VARIANTS.slice(0, 1) : VARIANTS)
+      for (const roll of ROLLS) cases.push({ model, key, pilotName, roll, lo: 0.2, hi: twistOnly(model) ? 30 : 2.0 });
+  const ROUNDS = 12;
+  for (let round = 0; round < ROUNDS; round++) {
+    $("status").textContent = `Bisection round ${round + 1}/${ROUNDS} (${cases.length} cases in parallel)`;
+    const res = await pool.run(cases.map((c) => ({ model: c.model, opts: { roll: c.roll, pitch: 0, height: (c.lo + c.hi) / 2, delay: 0, drag: true, h: 1e-3,
+      ...(c.pilotName ? { pilotName: c.pilotName } : {}) } })), 2);
+    res.forEach((r, i) => { const c = cases[i], mid = (c.lo + c.hi) / 2; if (ok(r)) c.hi = mid; else c.lo = mid; });
+  }
+  let html = `<tr><th>Model</th><th>Variant</th>${ROLLS.map((r) => `<th>roll ${r}°</th>`).join("")}</tr>`;
+  for (const model of MODELS) for (const [key, , label] of twistOnly(model) ? VARIANTS.slice(0, 1) : VARIANTS)
+    html += `<tr><td>${model}</td><td style="text-align:left">${label}</td>${ROLLS.map((roll) => `<td>${cases.find((c) => c.model === model && c.key === key && c.roll === roll).hi.toFixed(2)} m</td>`).join("")}</tr>`;
+  $("table").innerHTML = html;
+  const prev = await fetch("results/reflex_experiment.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const kept = prev ? prev.rows.filter((r) => !MODELS.includes(r.model)) : [];
+  await Lab.save("reflex_experiment", { created: new Date().toISOString(), variants: VARIANTS.map((v) => ({ key: v[0], label: v[2] })),
+    rows: [...kept, ...cases.map(({ model, key, roll, hi }) => ({ model, variant: key, roll, minPerfectHeight: hi }))] });
+  $("status").textContent = `Done. ${Lab.savedNote("reflex_experiment")}`;
+  window.expDone = cases;
+})();
+</script>
+</body>
+</html>

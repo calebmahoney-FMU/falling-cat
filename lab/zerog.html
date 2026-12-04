@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zero-g study run</title>
+<style>
+  body { font: 14px system-ui, sans-serif; padding: 20px; background: #12151c; color: #e8ebf1; }
+  .bar { height: 14px; background: #232a37; border-radius: 7px; overflow: hidden; width: 520px; margin: 10px 0; }
+  .bar div { height: 100%; width: 0; background: #5fb3f0; }
+  table { border-collapse: collapse; margin-top: 10px; }
+  td, th { padding: 4px 10px; border-bottom: 1px solid #313a4b; text-align: right; font-variant-numeric: tabular-nums; }
+  th { color: #9aa4b5; font-weight: 500; }
+</style>
+</head>
+<body>
+<h2>Zero gravity: how well does each cat keep its feet to the floor?</h2>
+<p id="status">Preparing…</p>
+<div class="bar"><div id="bar"></div></div>
+<table id="table"></table>
+<script src="pool.js"></script>
+<script>
+// 20 s of weightlessness (one parabola) from random starting tilts, for each
+// model and each sense-of-down condition. The same 40 seeded starts are used
+// for every model and condition, so they are compared like for like.
+const MODELS = ["A", "B", "C", "D"];
+const CONDITIONS = [
+  { key: "floor", cue: "floor", label: "Sees the floor" },
+  { key: "mem4", cue: "memory", drift: 4, label: "Memory fades 4°/√s" },
+  { key: "mem8", cue: "memory", drift: 8, label: "Memory fades 8°/√s" },
+  { key: "mem15", cue: "memory", drift: 15, label: "Memory fades 15°/√s" },
+  { key: "mem30", cue: "memory", drift: 30, label: "Memory fades 30°/√s" },
+  { key: "none", cue: "none", label: "No sense of down" },
+];
+const TRIALS = 40;
+// Seeded random starting tilt for each trial (any roll, pitch within ±30°).
+const starts = Array.from({ length: TRIALS }, (_, i) => {
+  const x = Math.sin(1000 + i * 12.9898) * 43758.5453, y = Math.sin(2000 + i * 78.233) * 43758.5453;
+  return { seed: 101 + i, roll: Math.round(360 * (x - Math.floor(x))), pitch: Math.round(60 * (y - Math.floor(y)) - 30) };
+});
+const jobs = [];
+for (const model of MODELS) for (const c of CONDITIONS) for (const st of starts)
+  jobs.push({ model, cond: c.key, opts: { float: true, cue: c.cue, drift: c.drift, seed: st.seed, roll: st.roll, pitch: st.pitch, delay: 0.06, h: 2e-3 } });
+
+const $ = (id) => document.getElementById(id);
+const pool = new Lab.Pool();
+const t0 = performance.now();
+pool.run(jobs.map(({ model, opts }) => ({ model, opts })), 2, (done, total) => {
+  const el = (performance.now() - t0) / 1000;
+  $("bar").style.width = `${(100 * done) / total}%`;
+  $("status").textContent = `${done} / ${total} weightless spells · ${el.toFixed(0)} s elapsed`;
+}).then(async (results) => {
+  const rows = jobs.map((j, i) => {
+    const r = results[i];
+    return { model: j.model, cond: j.cond, roll: j.opts.roll, pitch: j.opts.pitch, seed: j.opts.seed,
+      fracUpright: +r.fracUpright.toFixed(4), firstUpright: r.firstUpright === null ? null : +r.firstUpright.toFixed(3),
+      effortLaps: +r.effortLaps.toFixed(2), meanBeliefErr: +r.meanBeliefErr.toFixed(1) };
+  });
+  const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  let html = `<tr><th>Condition</th>${MODELS.map((m) => `<th>Model ${m}: feet down</th><th>spine turns</th>`).join("")}</tr>`;
+  for (const c of CONDITIONS) {
+    html += `<tr><td style="text-align:left">${c.label}</td>${MODELS.map((m) => {
+      const rs = rows.filter((r) => r.model === m && r.cond === c.key);
+      return `<td>${(100 * mean(rs.map((r) => r.fracUpright))).toFixed(0)}%</td><td>${mean(rs.map((r) => r.effortLaps)).toFixed(1)}</td>`;
+    }).join("")}</tr>`;
+  }
+  $("table").innerHTML = html;
+  const secs = (performance.now() - t0) / 1000;
+  await Lab.save("zerog", { created: new Date().toISOString(), seconds: secs, spell: 20, trials: TRIALS, reflexDelay: 0.06,
+    conditions: CONDITIONS, models: MODELS, rows });
+  $("status").textContent = `Done: ${jobs.length} weightless spells in ${secs.toFixed(0)} s. ${Lab.savedNote("zerog")}`;
+  window.zg = rows;
+});
+</script>
+</body>
+</html>

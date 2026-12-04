@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Engine validation</title>
+<style>body{font:14px monospace;padding:16px;background:#fff;color:#111} .pass{color:#080} .fail{color:#c00}</style>
+</head>
+<body>
+<h3>Engine validation against the analytic Kane–Scher result</h3>
+<pre id="out"></pre>
+<script src="../js/math3.js"></script>
+<script src="../js/physics.js"></script>
+<script src="../js/models/twoCylinder.js"></script>
+<script src="../js/models/modelA.js"></script>
+<script src="../js/models/modelB.js"></script>
+<script>
+// Analytic result for two identical axisymmetric halves, no twist, no legs, no tail:
+// sweeping the bend direction once around (bend 2β fixed) rolls the cat by
+//   Δ = 2π (A cosβ / (A cos²β + B sin²β) − 1)
+// A = each half's moment of inertia about its own axis, B = across its axis (about its own centre).
+const deg = Math.PI / 180;
+const C = FC.models.find((m) => m.id === "B");
+const out = document.getElementById("out");
+const rows = [];
+
+function legless(params) {
+  return FC.makeTwoCylinderModel({ id: "KS", name: "Kane–Scher", description: "", params: { ...C.params, legMass: 0, tailMass: 0, ...params } });
+}
+function analytic(P, bendDeg) {
+  const b = (bendDeg / 2) * deg;
+  const A = (P.halfMass * P.radius ** 2) / 2;
+  const B = (P.halfMass * (3 * P.radius ** 2 + P.halfLen ** 2)) / 12;
+  return 360 * ((A * Math.cos(b)) / (A * Math.cos(b) ** 2 + B * Math.sin(b) ** 2) - 1);
+}
+// Engine: bend up, sweep one full lap, bend down (bend up/down contribute nothing).
+function engine(M, bendDeg, h = 2e-4) {
+  let R = FC.m3.I();
+  const s0 = { bend: 0, dir: 0, twist: 0, front: 0.6, back: 0.6 };
+  const path = (t) => {
+    if (t < 0.1) return { ...s0, bend: bendDeg * deg * (t / 0.1) };
+    if (t < 0.9) return { ...s0, bend: bendDeg * deg, dir: (2 * Math.PI * (t - 0.1)) / 0.8 };
+    return { ...s0, bend: bendDeg * deg * (1 - (t - 0.9) / 0.1), dir: 2 * Math.PI };
+  };
+  const n = Math.round(0.5 / h);
+  for (let i = 0; i < n; i++) R = FC.physics.step(M, R, path(i / n), path((i + 1) / n), 0.5 / n).R;
+  return FC.m3.log(R)[0] / deg;
+}
+
+let maxErr = 0;
+const shapes = [
+  { label: "model B body", p: {} },
+  { label: "long thin (L/r = 10)", p: { halfLen: 0.3, radius: 0.03 } },
+  { label: "short fat (L/r = 2)", p: { halfLen: 0.12, radius: 0.06 } },
+];
+let txt = "";
+for (const sh of shapes) {
+  const M = legless(sh.p);
+  txt += `\n${sh.label}\n  bend   analytic    engine     diff\n`;
+  for (const bend of [20, 40, 60, 80, 100, 120, 140]) {
+    const a = analytic(M.params, bend);
+    // The engine's net rotation comes back in (-180°, 180°]; unwrap it next to the analytic value.
+    const raw = engine(M, bend), e = raw + 360 * Math.round((a - raw) / 360);
+    maxErr = Math.max(maxErr, Math.abs(a - e));
+    rows.push({ shape: sh.label, bend, analytic: a, engine: e });
+    txt += `  ${String(bend).padStart(3)}°  ${a.toFixed(3).padStart(9)}° ${e.toFixed(3).padStart(9)}° ${(e - a).toExponential(1).padStart(8)}\n`;
+  }
+}
+const ok = maxErr < 0.05;
+out.innerHTML = `<span class="${ok ? "pass" : "fail"}">${ok ? "PASS" : "FAIL"}</span> max |engine − analytic| = ${maxErr.toExponential(2)}°\n` + txt;
+window.validation = { maxErr, rows };
+</script>
+</body>
+</html>

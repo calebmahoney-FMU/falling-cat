@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Maneuver optimizer</title>
+<style>
+  body { font: 14px system-ui, sans-serif; padding: 20px; background: #12151c; color: #e8ebf1; }
+  #status { font-weight: 600; }
+  canvas { background: #1a1f29; border: 1px solid #313a4b; border-radius: 8px; display: block; margin: 10px 0; }
+  table { border-collapse: collapse; margin-top: 10px; }
+  td, th { padding: 4px 10px; border-bottom: 1px solid #313a4b; text-align: right; font-variant-numeric: tabular-nums; }
+  th { color: #9aa4b5; font-weight: 500; }
+  .better { color: #4fc47f; font-weight: 600; }
+</style>
+</head>
+<body>
+<h2>Maneuver optimizer (CMA-ES)</h2>
+<p id="status">Starting…</p>
+<p id="sub" style="color:#9aa4b5"></p>
+<canvas id="curve" width="640" height="220"></canvas>
+<table id="table"><tr><th>Model</th><th>Start roll</th><th>Reflex: lowest perfect height</th><th>Optimized</th><th>Gain</th><th>Evaluations</th></tr></table>
+<script src="../js/math3.js"></script>
+<script src="../js/physics.js"></script>
+<script src="../js/models/twoCylinder.js"></script>
+<script src="../js/models/modelA.js"></script>
+<script src="../js/models/modelB.js"></script>
+<script src="../js/models/modelC.js"></script>
+<script src="../js/models/modelD.js"></script>
+<script src="../js/sim.js"></script>
+<script src="pool.js"></script>
+<script src="cmaes.js"></script>
+<script>
+const deg = Math.PI / 180;
+const KNOTS = 9; // schedule targets at 9 evenly spaced times (8 segments)
+const LAPS = 3; // dir targets may span ±3 laps
+const H_LO = 0.25, BISECT = 8;
+// Highest drop searched: model A (twist-only spine) needs ~13 m upside down.
+const hHi = (M) => (M.bendable === false ? 30 : 1.4);
+// ?models=A runs only those models and keeps the saved results for the others.
+const QS = new URLSearchParams(location.search);
+const ONLY = QS.get("models");
+const POP = 42, MAX_GEN = 300;
+const RESTARTS = 2; // fresh (non-warm) attempts when the warm start fails
+// ?rolls=180 re-runs only those starts; ?seed=150 warm-starts each from the saved
+// best move for that start roll (same model) instead of a generic first guess.
+const ROLLS = QS.get("rolls") ? QS.get("rolls").split(",").map(Number) : [30, 60, 90, 120, 150, 180];
+const SEED_ROLL = QS.get("seed") ? +QS.get("seed") : null;
+const pool = new Lab.Pool();
+const $ = (id) => document.getElementById(id);
+
+const success = (r) => r && r.worst < 20 && r.bend < 25 && r.legs > 0.7;
+const cost = (r) => (r ? r.worst + 0.5 * Math.max(0, r.bend - 20) + 40 * Math.max(0, 0.75 - r.legs) : 1e3);
+
+// Parameter vector -> schedule. One block of KNOTS per control, then the duration.
+function decode(M, x, tFall) {
+  const values = {};
+  let penalty = 0, k = 0;
+  for (const c of M.controls) {
+    values[c.key] = [];
+    for (let i = 0; i < KNOTS; i++, k++) {
+      const u = x[k];
+      if (c.type === "dial") values[c.key].push((u - 0.5) * 2 * LAPS * 2 * Math.PI);
+      else {
+        const uc = Math.min(1, Math.max(0, u));
+        penalty += 100 * (u - uc) ** 2;
+        values[c.key].push(c.min + uc * (c.max - c.min));
+      }
+    }
+  }
+  const uT = Math.min(1, Math.max(0, x[k]));
+  penalty += 100 * (x[k] - uT) ** 2;
+  return { sched: { T: tFall * (0.4 + 0.6 * uT), values }, penalty };
+}
+
+// Schedule -> parameter vector (the inverse of decode), for warm starts.
+function encode(M, sched, tFall) {
+  const x = [];
+  for (const c of M.controls)
+    for (const val of sched.values[c.key])
+      x.push(c.type === "dial" ? val / (2 * LAPS * 2 * Math.PI) + 0.5 : (val - c.min) / (c.max - c.min));
+  x.push(Math.min(1, Math.max(0, (sched.T / tFall - 0.4) / 0.6)));
+  return x;
+}
+
+function initialMean(M) {
+  const x = [];
+  for (const c of M.controls) {
+    for (let i = 0; i < KNOTS; i++) {
+      // Every spine-bend control (bend, or bendF/bendB) starts mostly bent mid-fall.
+      if (c.key.startsWith("bend")) x.push(i === 0 || i === KNOTS - 1 ? 0.1 : 0.85);
+      else if (c.type === "dial") x.push(0.5);
+      else if (c.key === "twist") x.push(0.5);
+      else x.push((c.def - c.min) / (c.max - c.min));
+    }
+  }
+  x.push(0.7);
+  return x;
+}
+
+let curve = [];
+function drawCurve(label) {
+  const cv = $("curve"), g = cv.getContext("2d"), W = cv.width, H = cv.height;
+  g.clearRect(0, 0, W, H);
+  g.fillStyle = "#9aa4b5"; g.font = "12px system-ui";
+  g.fillText(`Best cost per generation · ${label}`, 10, 16);
+  if (!curve.length) return;
+  const max = Math.min(200, Math.max(...curve)), x = (i) => 40 + (i / Math.max(1, MAX_GEN)) * (W - 50), y = (f) => H - 20 - (Math.min(f, max) / max) * (H - 40);
+  g.strokeStyle = "#313a4b";
+  g.beginPath(); g.moveTo(40, y(20)); g.lineTo(W - 10, y(20)); g.stroke();
+  g.fillText("20° = perfect", W - 90, y(20) - 4);
+  g.strokeStyle = "#f29a3a"; g.lineWidth = 2;
+  g.beginPath(); curve.forEach((f, i) => (i ? g.lineTo(x(i), y(f)) : g.moveTo(x(i), y(f)))); g.stroke();
+}
+
+// Optimize the schedule for one (model, roll, height). Warm-starts from `seed`.
+async function optimize(M, roll, height, seed) {
+  const tFall = FC.sim.fallTime(M, height, true);
+  const es = new Lab.CMAES(seed || initialMean(M), seed ? 0.12 : 0.25, POP);
+  curve = [];
+  let best = { f: Infinity }, evals = 0;
+  for (let gen = 0; gen < MAX_GEN; gen++) {
+    const xs = es.ask();
+    const decoded = xs.map((x) => decode(M, x, tFall));
+    const res = await pool.run(decoded.map((d) => ({ model: M.id, opts: { roll, pitch: 0, height, delay: 0, drag: true, h: 1e-3, schedule: d.sched } })), 4);
+    evals += xs.length;
+    const f = res.map((r, i) => cost(r) + decoded[i].penalty);
+    es.tell(f);
+    const i = f.indexOf(Math.min(...f));
+    if (f[i] < best.f) best = { f: f[i], x: xs[i], r: res[i], sched: decoded[i].sched };
+    curve.push(best.f);
+    drawCurve(`model ${M.id}, roll ${roll}°, height ${height.toFixed(2)} m`);
+    if (success(best.r) && best.f < 6) break; // good enough
+    if (gen > 80 && curve[gen] > curve[gen - 60] - 0.5 && !success(best.r)) break; // stalled
+  }
+  return { ...best, evals, ok: success(best.r) };
+}
+
+// Lowest height where the rule-based reflex lands perfectly (bisection).
+async function reflexMinHeight(M, roll) {
+  let lo = H_LO, hi = hHi(M);
+  for (let k = 0; k < BISECT + 2; k++) {
+    const mid = (lo + hi) / 2;
+    const [r] = await pool.run([{ model: M.id, opts: { roll, pitch: 0, height: mid, delay: 0, drag: true, h: 1e-3 } }], 1);
+    if (success(r)) hi = mid; else lo = mid;
+  }
+  return hi;
+}
+
+(async () => {
+  const results = [];
+  const t0 = performance.now();
+  // When running only some models, keep the saved rows for the others.
+  let kept = [], prevMinutes = 0, prev = null;
+  if (ONLY) {
+    prev = await fetch("results/optimizer.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    // Keep every saved row except the (model, start roll) pairs being re-run.
+    if (prev) { kept = prev.results.filter((r) => !(ONLY.split(",").includes(r.model) && ROLLS.includes(r.roll))); prevMinutes = prev.minutes || 0; }
+  }
+  for (const M of FC.models.filter((m) => m.available && (!ONLY || ONLY.split(",").includes(m.id)))) {
+    const H_HI = hHi(M);
+    for (const roll of ROLLS) {
+      $("status").textContent = `Model ${M.id}, start roll ${roll}°: measuring the reflex…`;
+      const reflexH = await reflexMinHeight(M, roll);
+      let lo = H_LO, hi = Math.min(H_HI, reflexH + 0.05), seed = null, bestRun = null, evals = 0;
+      const seedRow = SEED_ROLL !== null && prev && prev.results.find((r) => r.model === M.id && r.roll === SEED_ROLL && r.schedule);
+      if (seedRow) seed = encode(M, seedRow.schedule, FC.sim.fallTime(M, seedRow.optMinH, true));
+      // Make sure the upper bracket is feasible for the optimizer too.
+      for (let k = 0; k < BISECT; k++) {
+        const h = k === 0 ? hi : (lo + hi) / 2;
+        $("status").textContent = `Model ${M.id}, roll ${roll}°: optimizing at ${h.toFixed(3)} m (step ${k + 1}/${BISECT})`;
+        $("sub").textContent = `${((performance.now() - t0) / 60000).toFixed(1)} min elapsed · ${pool.workers.length} worker threads`;
+        let run = await optimize(M, roll, h, seed);
+        evals += run.evals;
+        for (let r = 0; r < RESTARTS && !run.ok; r++) {
+          $("status").textContent = `Model ${M.id}, roll ${roll}°: ${h.toFixed(3)} m, fresh restart ${r + 1}/${RESTARTS}`;
+          const again = await optimize(M, roll, h, null);
+          evals += again.evals;
+          if (again.f < run.f) run = again;
+        }
+        if (run.ok) { hi = h; seed = run.x; bestRun = { ...run, height: h }; }
+        else if (k === 0) { hi = H_HI; } // couldn't beat even the reflex height: widen
+        else lo = h;
+      }
+      const row = { model: M.id, roll, reflexMinH: reflexH, optMinH: bestRun ? bestRun.height : null, evals,
+        schedule: bestRun && bestRun.sched, landing: bestRun && bestRun.r };
+      results.push(row);
+      const gain = row.optMinH ? `${(100 * (1 - row.optMinH / reflexH)).toFixed(0)}% lower` : "–";
+      $("table").insertAdjacentHTML("beforeend",
+        `<tr><td>${M.id}</td><td>${roll}°</td><td>${reflexH.toFixed(2)} m</td><td class="${row.optMinH < reflexH ? "better" : ""}">${row.optMinH ? row.optMinH.toFixed(2) + " m" : "none"}</td><td>${gain}</td><td>${evals}</td></tr>`);
+      const all = [...kept, ...results].sort((a, b) => a.model.localeCompare(b.model) || a.roll - b.roll);
+      await Lab.save("optimizer", { created: new Date().toISOString(), minutes: prevMinutes + (performance.now() - t0) / 60000,
+        settings: { KNOTS, POP, MAX_GEN, BISECT, RESTARTS, criterion: "worst feet < 20°, bend < 25°, legs > 0.7" }, results: all });
+    }
+  }
+  $("status").textContent = `Done in ${((performance.now() - t0) / 60000).toFixed(1)} min. ${Lab.savedNote("optimizer")}`;
+  window.optDone = results;
+})();
+</script>
+</body>
+</html>
