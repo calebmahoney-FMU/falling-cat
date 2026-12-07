@@ -40,7 +40,6 @@ FC.lessons = (function () {
   // Landings since a step began (cat lessons).
   const newLandings = (api, mem) => api.landings.slice(mem.from || 0);
   const beginLandings = (api, mem) => { mem.from = api.landings.length; };
-  const J1 = (api) => FC.model0.eigenSym(api.st.J).values[0]; // smallest principal moment: about the (near) long axis
   const rolled = (api) => 180 - Math.abs(FC.sim.rollError(api.game.R)) / deg; // a cat dropped upside down: how far it has turned over
   // Exact targets are forgiving: a slider or key is hard to stop on one number, so "back to 0" counts
   // anywhere within TOL (6°) of it, and legs count as tucked below 25% and spread above 75%.
@@ -90,6 +89,36 @@ FC.lessons = (function () {
     };
   }
 
+  // ---------- the equations each lesson shows (live numbers) ----------
+  // I about the long axis x̂ through the whole cat's centre of mass: a body's own I_xx plus m d², d = its distance from that axis.
+  const IxOf = (b) => (b.IC ? b.IC[0] : 0) + b.m * (b.r[1] * b.r[1] + b.r[2] * b.r[2]);
+  // the state right now, with the shape's rates (lessons 6, 9, 10 read Ω and h while the body moves)
+  const live = (api) => FC.physics.state(api.game.model, api.game.shape, api.game.sdot || {});
+  const VI = `<var class="vI">I</var>`;
+  const eqBox = (main, ...lines) => `<div class="lv-eq"><div class="lv-eq-main">${main}</div>${lines.filter(Boolean).map((l) => `<div>${l}</div>`).join("")}</div>`;
+  // Two groups of parts about the long axis through the centre of mass: each one's I, its L and ω = L / I (°/s).
+  // The two L always add to zero, so I_A ω_A = −I_B ω_B.
+  const groups = (st, inA) => {
+    const g = [{ I: 0, L: 0 }, { I: 0, L: 0 }];
+    for (const x of st.bodies) { const k = inA(x) ? 0 : 1; g[k].I += IxOf(x); g[k].L += x.L[0]; }
+    return g.map((q) => ({ ...q, w: q.I > 1e-12 ? q.L / q.I / deg : 0 }));
+  };
+  const m0Front = (b) => b.part !== "back cylinder"; // Model 0: the front cylinder carries the leg
+  const catFront = (b) => b.r[0] >= 0; // a cat's front half: the parts ahead of the centre of mass (as the live plots split it)
+  const wTxt = (x) => (Math.abs(x) < 0.5 ? "0" : f(x));
+  // conservation, as angular velocities (lessons 6, 8, 9)
+  const consEq = (st, inA) => {
+    const [a, b] = groups(st, inA);
+    return eqBox(`${VI}<sub>f</sub><var>ω</var><sub>f</sub> = −${VI}<sub>b</sub><var>ω</var><sub>b</sub>`,
+      `${f(a.I * 1e3, 1)} × ${wTxt(a.w)}°/s = −${f(b.I * 1e3, 1)} × ${wTxt(b.w)}°/s <small>(${VI} in 10⁻³ kg·m²; f = front half, b = back half)</small>`);
+  };
+  // conservation, as turn angles (lessons 3, 4, 5)
+  const angleEq = (st, inA) => {
+    const [a, b] = groups(st, inA);
+    return eqBox(`${VI}<sub>f</sub> θ<sub>f</sub> = −${VI}<sub>b</sub> θ<sub>b</sub>: the lighter half turns further`,
+      `Now: ${VI}<sub>f</sub> = <b>${f(a.I * 1e3, 2)}</b>, ${VI}<sub>b</sub> = <b>${f(b.I * 1e3, 2)}</b> <small>(10⁻³ kg·m², about the long axis)</small>`);
+  };
+
   // ---------- small on-scene visuals (HTML) ----------
   const viz = {
     meter: (label, frac, note) => `<div class="lv-label">${label}</div>
@@ -133,25 +162,28 @@ FC.lessons = (function () {
       // the body's side-to-side axis ŷ, so the angular momentum plot shows that axis (the body tips the other way);
       // the moment of inertia plot stays about the long axis, the axis this lesson is about.
       setup(api, mem) {
-        api.useModel0(0.3); mem.J0 = J1(api); mem.d0 = Math.hypot(api.st.conf.bodies[2].p[1], api.st.conf.bodies[2].p[2]);
+        api.useModel0(0.3); const st = api.st; mem.J0 = st.J[0]; mem.d0 = Math.hypot(st.bodies[2].r[1], st.bodies[2].r[2]);
         if (api.plotFocus) api.plotFocus({ pair: "bl", Laxis: 1 });
       },
       steps: [
         { text: "Fold the leg forward: leg angle <var>α</var> to 80° or more.", status: (api) => `α = ${f(api.s.alpha / deg)}°`,
           check(api, mem) {
             if (!atLeast(api.s.alpha, 80) || !near0(api.s.beta)) return false;
-            mem.J1 = J1(api); mem.d1 = Math.hypot(api.st.conf.bodies[2].p[1], api.st.conf.bodies[2].p[2]); return true;
+            const st = api.st; mem.J1 = st.J[0]; mem.d1 = Math.hypot(st.bodies[2].r[1], st.bodies[2].r[2]); return true;
           } },
       ],
-      // a dashed line: the leg's distance from the long axis
+      // a dashed line: the leg's distance d from the long axis (through the centre of mass)
       frame(api) {
-        const p = api.st.conf.bodies[2].p;
-        api.fx.line(api.toWorld(p), api.toWorld([p[0], 0, 0]));
+        const conf = api.st.conf, p = conf.bodies[2].p;
+        api.fx.line(api.toWorld(p), api.toWorld([p[0], conf.com[1], conf.com[2]]));
       },
       viz(api, mem) {
-        const j = J1(api), p = api.st.conf.bodies[2].p;
+        const st = api.st, j = st.J[0], leg = st.bodies[2], d = Math.hypot(leg.r[1], leg.r[2]), own = leg.IC[0];
         return viz.meter("How hard to spin about the long axis", j / mem.J0,
-          `${f(100 * (j / mem.J0 - 1))}% · leg ${f(100 * Math.hypot(p[1], p[2]))} cm from the axis (dashed line)`);
+          `${f(100 * (j / mem.J0 - 1))}% · leg ${f(100 * d)} cm from the axis (dashed line)`) +
+          eqBox(`${VI} = Σ (${VI}<sub>own</sub> + <var>m d</var>²)`,
+            `Leg: ${f(own * 1e3, 2)} + ${leg.m.toFixed(2)} kg × (${d.toFixed(3)} m)² = ${f(own * 1e3, 2)} + ${f(leg.m * d * d * 1e3, 2)} = <b>${f(IxOf(leg) * 1e3, 2)}</b>`,
+            `Whole body: ${VI} = <b>${f(j * 1e3, 2)}</b> <small>(${VI} in 10⁻³ kg·m², about the long axis)</small>`);
       },
       takeaway: (api, mem) => `Folding the leg moved its mass from ${f(100 * mem.d0)} cm to ${f(100 * mem.d1)} cm from the axis, and the body became
         <b>${f(100 * (1 - mem.J1 / mem.J0))}% easier</b> to spin about it. Mass close to an axis barely counts, so a cat can change how easily each half
@@ -207,7 +239,7 @@ FC.lessons = (function () {
             mem.turn = FC.m3.v.norm(api.net()) / deg; return true;
           } },
       ],
-      viz: (api) => viz.dial(FC.m3.v.norm(api.net()) / deg, "turned from the ghost"),
+      viz: (api) => viz.dial(FC.m3.v.norm(api.net()) / deg, "turned from the ghost") + angleEq(api.st, m0Front),
       takeaway: (api, mem) => `Your body is back in its starting shape, yet it has turned <b>${f(mem.turn)}°</b> from the ghost. Twisting with the leg folded and
         untwisting with it down don't cancel, and that mismatch is the turn: rotating with nothing to push against.`,
     },
@@ -226,7 +258,8 @@ FC.lessons = (function () {
       viz(api, mem) {
         const loops = mem.loops || [];
         return viz.dial(FC.m3.v.norm(api.net()) / deg, "turned from the ghost") +
-          `<div class="lv-note">${loops.length ? loops.map((t, i) => `Loop ${i + 1}: <b>${f(t)}°</b>`).join(" · ") : "Each loop's turn shows here."}</div>`;
+          `<div class="lv-note">${loops.length ? loops.map((t, i) => `Loop ${i + 1}: <b>${f(t)}°</b>`).join(" · ") : "Each loop's turn shows here."}</div>` +
+          angleEq(api.st, m0Front);
       },
       takeaway: (api, mem) => `Your loops turned ${mem.loops.map((t) => `${f(t)}°`).join(", ")}: together <b>${f(mem.total)}°</b> from the ghost` +
         (Math.abs(mem.loops.reduce((a, b) => a + b, 0) - mem.total) > 10 ? " (a loop run backwards undid part of it)." : ".") +
@@ -256,7 +289,7 @@ FC.lessons = (function () {
       ],
       // the half with tucked legs (the light one) glows
       frame(api) { const s = api.game.shape; api.fx.glow(Math.abs(s.front - s.back) > 0.4 ? (s.front < s.back ? 0 : 1) : null); },
-      viz: (api) => viz.dial(rolled(api), "turned over (of 180°)", 180),
+      viz: (api) => viz.dial(rolled(api), "turned over (of 180°)", 180) + angleEq(api.st, catFront),
       takeaway: (api, mem) => `One tuck, twist, swap, untwist cycle turned the cat <b>${f(mem.cycle)}°</b>. It's Model 0's loop: the tucked legs play the folded leg,
         making that half light so it turns further. Repeating it got you upright. Next, a much faster way to turn: bending the spine.`,
     },
@@ -281,7 +314,8 @@ FC.lessons = (function () {
           status: (api) => `bend ${f(api.game.shape.bend / deg)}°`,
           check(api, mem) { if (!near0(api.game.shape.bend)) return false; mem.turn = rolled(api) - mem.r0; return true; } },
       ],
-      viz: (api) => viz.dial(rolled(api), "turned over (of 180°)", 180),
+      viz: (api) => viz.dial(rolled(api), "turned over (of 180°)", 180) +
+        consEq(live(api), catFront),
       takeaway: (api, mem) => `One sweep of the bent spine turned the cat <b>${f(mem.lap)}°</b>, ${(mem.lap / 64).toFixed(1)}× the 64° of a whole tuck-and-turn cycle in lesson 5 (a fuller bend turns even more),
         and in a single smooth move. As the bend sweeps one way round, the whole body rolls the other way. That's why cats that can bend land from much lower drops.`,
     },
@@ -297,7 +331,8 @@ FC.lessons = (function () {
           begin: beginLandings,
           check(api, mem) { const ok = newLandings(api, mem).find((x) => x.model === "B" && !x.demo && x.worst < 45); if (ok) mem.l = ok; return !!ok; } },
       ],
-      viz: (api) => viz.dial(api.game.phase === "ready" ? 0 : rolled(api), "turned over (of 180°)", 180),
+      viz: (api) => viz.dial(api.game.phase === "ready" ? 0 : rolled(api), "turned over (of 180°)", 180) +
+        consEq(live(api), catFront),
       takeaway: (api, mem) => `You landed with your feet ${f(mem.l.worst)}° from straight down after a ${f(mem.l.height)} m drop, using only changes of shape:
         your total angular momentum stayed zero the whole way down. That's the whole course: inertia, zero angular momentum, loops that add up, and a
         bent spine that turns a cat over in one sweep.`,
@@ -344,7 +379,8 @@ FC.lessons = (function () {
         const ok = (x) => [x.worst < 20, x.bend < 25, x.legs > 0.7], rows = [];
         if (mem.r) rows.push({ label: "Reflex", ok: ok(mem.r) });
         if (mem.o) rows.push({ label: "Optimized", ok: ok(mem.o) });
-        return rows.length ? viz.badges(rows) : `<div class="lv-label">Ready to land?</div><div class="lv-note">Feet down, spine straight, legs out. Drop to see.</div>`;
+        const eq = consEq(live(api), catFront);
+        return (rows.length ? viz.badges(rows) : `<div class="lv-label">Ready to land?</div><div class="lv-note">Feet down, spine straight, legs out. Drop to see.</div>`) + eq;
       },
       takeaway: (api, mem) => {
         const r = mem.r, o = mem.o, oOk = o.worst < 20 && o.bend < 25 && o.legs > 0.7;
@@ -381,8 +417,16 @@ FC.lessons = (function () {
             mem.total = rolled(api) - mem.r0; return true;
           } },
       ],
-      viz: (api, mem) => viz.dial(rolled(api) - (mem.r0 || 0), "turned over (of 180°)", 180) +
-        `<div class="lv-note">Tail: ${f(Math.abs((api.game.shape.tail || 0) - (mem.t0 || 0)) / (2 * Math.PI), 1)} laps swept</div>`,
+      viz: (api, mem) => {
+        // ω = L / I for the tail and for the rest of the cat, about the long axis through the centre of mass
+        const st = live(api); let Lt = 0, Lb = 0, It = 0, Ib = 0;
+        for (const b of st.bodies) if (b.part === "tail") { Lt += b.L[0]; It += IxOf(b); } else { Lb += b.L[0]; Ib += IxOf(b); }
+        const wt = It ? Lt / It / deg : 0, wb = Ib ? Lb / Ib / deg : 0, w = (x) => (Math.abs(x) < 0.5 ? "0" : f(x));
+        return viz.dial(rolled(api) - (mem.r0 || 0), "turned over (of 180°)", 180) +
+          `<div class="lv-note">Tail: ${f(Math.abs((api.game.shape.tail || 0) - (mem.t0 || 0)) / (2 * Math.PI), 1)} laps swept</div>` +
+          eqBox(`${VI}<sub>t</sub><var>ω</var><sub>t</sub> = −${VI}<sub>b</sub><var>ω</var><sub>b</sub>`,
+            `${f(It * 1e3, 2)} × ${w(wt)}°/s = −${f(Ib * 1e3, 1)} × ${w(wb)}°/s <small>(${VI} in 10⁻³ kg·m²; t = tail, b = the rest of the cat)</small>`);
+      },
       takeaway: (api, mem) => `Each lap of the tail turned the body about <b>${f(mem.lap)}°</b> the other way (five laps: ${f(mem.total)}°), against
         about 120° for one sweep of the bent spine in lesson 6. It is the same law: the tail's angular momentum round the body's axis is matched by the
         body's, the other way. But the tail is light (60 g, 1.5% of the cat) and stays close to the axis, so its moment of inertia is small and

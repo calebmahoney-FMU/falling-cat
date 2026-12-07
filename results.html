@@ -425,12 +425,13 @@ function niceTicks(top) {
     ten times the height of one that can bend: the bend in the spine is what makes the righting reflex fast.</p>
     <p><b>Model D, the flexible spine</b>, controls the front and back of the spine separately. Its reflex treats
     the spine as one joint, so both halves turn over together. The optimizer found something closer to a real cat:
-    it tucks the front legs for almost the whole turn while the back legs spread out, swings the flexible front joint
-    through its full twist range while the stiffer back joint barely moves, and the front half gets its feet under it
-    first: upside down, the front feet are within 45° of the ground about 36 ms before the back feet. That front-first
-    move lands perfectly from about 0.48 m, against 0.74 m for D's reflex. A 2026 study of falling cats describes the
-    same thing: the flexible front spine lets the head and front legs come round first while the stiffer lower back
-    anchors the turn.</p>
+    from upside down it tucks all four legs early, bends and twists the flexible front joint further than the stiffer
+    back one (about 65° of bend and up to 60° of twist either way, against 35° and the back joint's 30° limit), and
+    brings the front legs out first while the back legs stay tucked until late. The front half gets its feet under it
+    slightly first: the front feet are within 45° of the ground about 7 ms before the back feet (15 ms at 15°). That
+    move lands perfectly from about 0.45 m, against 0.71 m for D's reflex. A 2026 study of falling cats describes a
+    similar front-first order: the flexible front spine lets the head and front legs come round first while the stiffer
+    lower back anchors the turn.</p>
     <p class="note">${total.toLocaleString()} simulated drops in ${LAB.optimizer.minutes.toFixed(1)} minutes
     (${LAB.optimizer.settings ? `${LAB.optimizer.settings.KNOTS} timing points per control, population ${LAB.optimizer.settings.POP}, up to ${LAB.optimizer.settings.MAX_GEN} generations` : ""}).</p>`;
 })();

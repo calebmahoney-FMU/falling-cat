@@ -1272,7 +1272,8 @@
     renderer.frozen = !menu.open && !!game.paused;
     renderer.updateCat(game.shape, game.R, game.pos);
     renderer.setCom($("com-on").checked && !menu.open);
-    renderer.setBackground($("bg-on").checked || menu.open);
+    // lessons: always the plain studio, nothing to look at but the body (the Background box is left as it was)
+    renderer.setBackground(($("bg-on").checked && !document.body.classList.contains("in-lesson")) || menu.open);
     renderer.showTwin(!menu.open);
     // the camera looks at the point halfway between the two cats (or at the cat alone, and in the menu)
     const twinOn = !!game.twin && !menu.open;
@@ -1522,6 +1523,7 @@
     if (lesson) lesson.destroy();
     closeLessonsHome();
     document.body.classList.add("in-lesson");
+    FC.sound.quiet(true); // lessons are silent
     game.landings = []; // a fresh record for this lesson's checks
     lesson = FC.lessons.mount(lessonApi, $("lesson-card"), id, {
       next: (n) => startLesson(n),
@@ -1536,6 +1538,7 @@
     if (lesson) lesson.destroy();
     lesson = null;
     document.body.classList.remove("in-lesson", "lesson-model0");
+    FC.sound.quiet(false);
     applySize(); // back to the picked cat size
   }
 

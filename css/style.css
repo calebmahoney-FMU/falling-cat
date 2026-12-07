@@ -707,3 +707,4 @@ var.vI { font-family: Georgia, Cambria, "Noto Serif", "Times New Roman", serif; 
 .pl-pair:disabled { opacity: 0.7; cursor: default; }
 @media (min-width: 761px) { #plots .pl-top { justify-content: flex-start; } }
 @media (max-width: 760px) { .pl-pair { font-size: 10px; padding: 2px 6px; } }
+body.in-lesson .check:has(#bg-on) { display: none; } /* lessons: always the plain studio */

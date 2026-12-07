@@ -10,6 +10,7 @@
   let on = true;
   try { on = localStorage.getItem(KEY) !== "false"; } catch {}
   let ctx = null, master = null, wind = null, purr = null;
+  let quiet = false; // the lessons: no sound at all, whatever the mute button says (the saved choice is kept)
 
   function start() {
     if (ctx) { if (ctx.state === "suspended") ctx.resume(); return; }
@@ -17,7 +18,7 @@
     if (!AC) return;
     ctx = new AC();
     master = ctx.createGain();
-    master.gain.value = on ? 1 : 0;
+    master.gain.value = on && !quiet ? 1 : 0;
     master.connect(ctx.destination);
     // 2 s of white noise, looped, for the wind (and the thump's crunch)
     const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = buf.getChannelData(0);
@@ -132,12 +133,17 @@
     setOn(v) {
       on = !!v;
       try { localStorage.setItem(KEY, String(on)); } catch {}
-      if (master) master.gain.setTargetAtTime(on ? 1 : 0, ctx.currentTime, 0.03);
+      if (master) master.gain.setTargetAtTime(on && !quiet ? 1 : 0, ctx.currentTime, 0.03);
       document.querySelectorAll(".mute-btn").forEach((b) => {
         b.textContent = on ? "🔊" : "🔇";
         b.title = on ? "Sound on (M): click to mute" : "Sound off (M): click to turn on";
         b.setAttribute("aria-pressed", String(!on));
       });
+    },
+    // silence everything (lessons) without touching the saved mute choice
+    quiet(v) {
+      quiet = !!v;
+      if (master) master.gain.setTargetAtTime(on && !quiet ? 1 : 0, ctx.currentTime, 0.03);
     },
     // every frame: speed in m/s (0 = still)
     wind(speed) {
