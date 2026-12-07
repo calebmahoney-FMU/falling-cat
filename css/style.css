@@ -708,3 +708,17 @@ var.vI { font-family: Georgia, Cambria, "Noto Serif", "Times New Roman", serif; 
 @media (min-width: 761px) { #plots .pl-top { justify-content: flex-start; } }
 @media (max-width: 760px) { .pl-pair { font-size: 10px; padding: 2px 6px; } }
 body.in-lesson .check:has(#bg-on) { display: none; } /* lessons: always the plain studio */
+
+/* Lessons: the live equations sit inside the lesson card, under its goal, large enough to read from a distance. */
+#lesson-card #lesson-viz { position: static !important; inset: auto !important; width: auto !important; margin: 8px 0 4px; padding: 8px 10px;
+  border-radius: 8px; background: rgba(255, 255, 255, 0.05); border: 0; backdrop-filter: none; font-size: 13px; }
+#lesson-card #lesson-viz[hidden] { display: none; }
+#lesson-card .lv-eq { margin-top: 0; padding-top: 0; border-top: 0; font-size: 14px; line-height: 1.5; }
+#lesson-card .lv-meter + .lv-note + .lv-eq, #lesson-card .lv-note + .lv-eq, #lesson-card .lv-bars + .lv-eq, #lesson-card .lv-badges + .lv-eq,
+#lesson-card .lv-bal + .lv-note + .lv-eq { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+#lesson-card .lv-eq-main { font-size: 21px; margin: 2px 0 6px; }
+#lesson-card .lv-eq-row { font-size: 14px; }
+#lesson-card .lv-eq-row span { font-size: 12.5px; }
+#lesson-card .lv-eq small { font-size: 12px; }
+/* Lessons on a touch laptop keep the side panel and the keyboard, so their steps show the keys too. */
+@media (min-width: 761px) { body.in-lesson:not(.touch-play) #lesson-card kbd { display: inline; } }

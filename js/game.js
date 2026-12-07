@@ -699,10 +699,12 @@
       && game.phase !== "landed" && game.phase !== "absorbing" && !narrating;
     coach.classList.toggle("hidden", !show);
     // Touch screens have no Space bar: point at the on-screen Drop button instead.
-    const go = TOUCH ? "tap Drop" : "press Space";
+    // (a lesson on a wide touch screen uses the side panel and the keyboard, so it gets the keyboard hints)
+    const touchHints = TOUCH && !(document.body.classList.contains("in-lesson") && innerWidth > 760);
+    const go = touchHints ? "tap Drop" : "press Space";
     if (show)
       coach.textContent = watch ? (zeroG() ? `Set the start, then ${go} to let the cat go` : `Set the start, then ${go} to drop the cat`)
-        : game.phase === "ready" ? (TOUCH ? "Tap Drop to start" : "Press Space to drop") : game.model.coach(game.shape, pilotInfo(), TOUCH);
+        : game.phase === "ready" ? (touchHints ? "Tap Drop to start" : "Press Space to drop") : game.model.coach(game.shape, pilotInfo(), touchHints);
     // Phones: the lesson card runs across the top, just below the Menu button and the coach hint.
     const card = $("lesson-card");
     if (innerWidth <= 760 && !card.hidden) {
@@ -849,7 +851,8 @@
 
     const watch = game.mode === "watch";
     // Touch screens: thumb controls under the scene whenever you play the cat (not in Watch mode).
-    const touchPlay = TOUCH && !watch;
+    // Lessons keep the side panel on anything wider than a phone (touch laptops and tablets included).
+    const touchPlay = TOUCH && !watch && !(document.body.classList.contains("in-lesson") && innerWidth > 760);
     if (document.body.classList.contains("touch-play") !== touchPlay) {
       document.body.classList.toggle("touch-play", touchPlay);
       renderer.resize(); // the scene's height changes
@@ -1326,7 +1329,8 @@
     if (!plots) return;
     plots.legName = game.model.kind === "model0" ? "leg" : "legs"; // Model 0 has one leg
     // Shown only once there is something to plot (not while setting up a drop).
-    const want = $("plots-on").checked && !menu.open;
+    // (lessons always show them: the three graphs are part of every lesson)
+    const want = ($("plots-on").checked || document.body.classList.contains("in-lesson")) && !menu.open;
     if (want && (game.phase === "falling" || game.phase === "float")) {
       const O = game.Omega || [0, 0, 0], speed = Math.hypot(O[0], O[1], O[2]) / deg; // angular velocity |ω⃗|, °/s
       // Angular momentum along the body's long axis x̂, about the centre of mass, and moment of inertia about

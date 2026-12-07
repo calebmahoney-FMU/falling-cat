@@ -131,18 +131,6 @@ FC.lessons = (function () {
         <div class="lv-bal"><i style="${side(b)};width:${w(b)};background:#2a78d6"></i><span>${labels[1]}</span></div>
         <div class="lv-note">Front + back = <b>${f(a + b, 1) === "-0.0" ? "0.0" : f(a + b, 1)}</b> (always zero)</div>`;
     },
-    // a dial with a needle at `angle` degrees and a filled arc (of `of` degrees, if given)
-    dial: (angle, label, of) => {
-      const a = Math.max(-360, Math.min(360, angle)), r = 30, c = 36, rad = (x) => ((x - 90) * Math.PI) / 180;
-      const pt = (x, rr = r) => `${c + rr * Math.cos(rad(x))},${c + rr * Math.sin(rad(x))}`;
-      const arcEnd = of ? Math.max(0, Math.min(1, a / of)) * 359.9 : Math.abs(a);
-      const large = arcEnd > 180 ? 1 : 0;
-      return `<div class="lv-dial"><svg viewBox="0 0 72 72" width="72" height="72">
-        <circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="rgba(255,255,255,0.15)" stroke-width="6"/>
-        ${arcEnd > 0.5 ? `<path d="M ${pt(0)} A ${r} ${r} 0 ${large} 1 ${pt(arcEnd)}" fill="none" stroke="#ffd36b" stroke-width="6" stroke-linecap="round"/>` : ""}
-        <line x1="${c}" y1="${c}" x2="${pt(of ? arcEnd : a, r - 8).split(",")[0]}" y2="${pt(of ? arcEnd : a, r - 8).split(",")[1]}" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
-        </svg><div><div class="lv-big">${f(angle)}°</div><div class="lv-label">${label}</div></div></div>`;
-    },
     bars: (items) => {
       const max = Math.max(1, ...items.map((x) => x.value));
       return `<div class="lv-label">Hit on landing (× body weight)</div><div class="lv-bars">${items.map((x) =>
@@ -210,9 +198,8 @@ FC.lessons = (function () {
         const If = (Ix(0) + Ix(2)) * 1e3, Ib = Ix(1) * 1e3, wf = If ? a / If / deg : 0, wb = Ib ? c / Ib / deg : 0;
         const w = (x) => (Math.abs(x) < 0.5 ? "0" : f(x));
         return viz.balance(a, c, mem.scale, ["front + leg", "back"]) +
-          `<div class="lv-eq"><var class="vI">I</var><sub>f</sub><var>ω</var><sub>f</sub> = −<var class="vI">I</var><sub>b</sub><var>ω</var><sub>b</sub><br>
-          ${f(If, 2)} × ${w(wf)}°/s = −${f(Ib, 2)} × ${w(wb)}°/s <small>(<var class="vI">I</var> in 10⁻³ kg·m²)</small></div>` +
-          `<div class="lv-note">Back half turned <b>${f(api.net()[0] / deg)}°</b> from the ghost</div>`;
+          eqBox(`${VI}<sub>f</sub><var>ω</var><sub>f</sub> = −${VI}<sub>b</sub><var>ω</var><sub>b</sub>`,
+            `${f(If, 2)} × ${w(wf)}°/s = −${f(Ib, 2)} × ${w(wb)}°/s <small>(${VI} in 10⁻³ kg·m²; f = front + leg, b = back)</small>`);
       },
       // The halves turn opposite ways about the shared axis; together they make up the twist ψ.
       takeaway: (api, mem) => {
@@ -239,7 +226,7 @@ FC.lessons = (function () {
             mem.turn = FC.m3.v.norm(api.net()) / deg; return true;
           } },
       ],
-      viz: (api) => viz.dial(FC.m3.v.norm(api.net()) / deg, "turned from the ghost") + angleEq(api.st, m0Front),
+      viz: (api) => angleEq(api.st, m0Front),
       takeaway: (api, mem) => `Your body is back in its starting shape, yet it has turned <b>${f(mem.turn)}°</b> from the ghost. Twisting with the leg folded and
         untwisting with it down don't cancel, and that mismatch is the turn: rotating with nothing to push against.`,
     },
@@ -257,8 +244,7 @@ FC.lessons = (function () {
       ],
       viz(api, mem) {
         const loops = mem.loops || [];
-        return viz.dial(FC.m3.v.norm(api.net()) / deg, "turned from the ghost") +
-          `<div class="lv-note">${loops.length ? loops.map((t, i) => `Loop ${i + 1}: <b>${f(t)}°</b>`).join(" · ") : "Each loop's turn shows here."}</div>` +
+        return           `<div class="lv-note">${loops.length ? loops.map((t, i) => `Loop ${i + 1}: <b>${f(t)}°</b>`).join(" · ") : "Each loop's turn shows here."}</div>` +
           angleEq(api.st, m0Front);
       },
       takeaway: (api, mem) => `Your loops turned ${mem.loops.map((t) => `${f(t)}°`).join(", ")}: together <b>${f(mem.total)}°</b> from the ghost` +
@@ -289,7 +275,7 @@ FC.lessons = (function () {
       ],
       // the half with tucked legs (the light one) glows
       frame(api) { const s = api.game.shape; api.fx.glow(Math.abs(s.front - s.back) > 0.4 ? (s.front < s.back ? 0 : 1) : null); },
-      viz: (api) => viz.dial(rolled(api), "turned over (of 180°)", 180) + angleEq(api.st, catFront),
+      viz: (api) => angleEq(api.st, catFront),
       takeaway: (api, mem) => `One tuck, twist, swap, untwist cycle turned the cat <b>${f(mem.cycle)}°</b>. It's Model 0's loop: the tucked legs play the folded leg,
         making that half light so it turns further. Repeating it got you upright. Next, a much faster way to turn: bending the spine.`,
     },
@@ -314,8 +300,7 @@ FC.lessons = (function () {
           status: (api) => `bend ${f(api.game.shape.bend / deg)}°`,
           check(api, mem) { if (!near0(api.game.shape.bend)) return false; mem.turn = rolled(api) - mem.r0; return true; } },
       ],
-      viz: (api) => viz.dial(rolled(api), "turned over (of 180°)", 180) +
-        consEq(live(api), catFront),
+      viz: (api) => consEq(live(api), catFront),
       takeaway: (api, mem) => `One sweep of the bent spine turned the cat <b>${f(mem.lap)}°</b>, ${(mem.lap / 64).toFixed(1)}× the 64° of a whole tuck-and-turn cycle in lesson 5 (a fuller bend turns even more),
         and in a single smooth move. As the bend sweeps one way round, the whole body rolls the other way. That's why cats that can bend land from much lower drops.`,
     },
@@ -331,8 +316,7 @@ FC.lessons = (function () {
           begin: beginLandings,
           check(api, mem) { const ok = newLandings(api, mem).find((x) => x.model === "B" && !x.demo && x.worst < 45); if (ok) mem.l = ok; return !!ok; } },
       ],
-      viz: (api) => viz.dial(api.game.phase === "ready" ? 0 : rolled(api), "turned over (of 180°)", 180) +
-        consEq(live(api), catFront),
+      viz: (api) => consEq(live(api), catFront),
       takeaway: (api, mem) => `You landed with your feet ${f(mem.l.worst)}° from straight down after a ${f(mem.l.height)} m drop, using only changes of shape:
         your total angular momentum stayed zero the whole way down. That's the whole course: inertia, zero angular momentum, loops that add up, and a
         bent spine that turns a cat over in one sweep.`,
@@ -422,8 +406,7 @@ FC.lessons = (function () {
         const st = live(api); let Lt = 0, Lb = 0, It = 0, Ib = 0;
         for (const b of st.bodies) if (b.part === "tail") { Lt += b.L[0]; It += IxOf(b); } else { Lb += b.L[0]; Ib += IxOf(b); }
         const wt = It ? Lt / It / deg : 0, wb = Ib ? Lb / Ib / deg : 0, w = (x) => (Math.abs(x) < 0.5 ? "0" : f(x));
-        return viz.dial(rolled(api) - (mem.r0 || 0), "turned over (of 180°)", 180) +
-          `<div class="lv-note">Tail: ${f(Math.abs((api.game.shape.tail || 0) - (mem.t0 || 0)) / (2 * Math.PI), 1)} laps swept</div>` +
+        return           `<div class="lv-note">Tail: ${f(Math.abs((api.game.shape.tail || 0) - (mem.t0 || 0)) / (2 * Math.PI), 1)} laps swept</div>` +
           eqBox(`${VI}<sub>t</sub><var>ω</var><sub>t</sub> = −${VI}<sub>b</sub><var>ω</var><sub>b</sub>`,
             `${f(It * 1e3, 2)} × ${w(wt)}°/s = −${f(Ib * 1e3, 1)} × ${w(wb)}°/s <small>(${VI} in 10⁻³ kg·m²; t = tail, b = the rest of the cat)</small>`);
       },
@@ -473,7 +456,12 @@ FC.lessons = (function () {
         `<div class="nav">${finished && next ? `<button class="primary" data-act="next">Next: ${next.title} →</button>` : ""}` +
         `${finished && !next ? `<button class="primary" data-act="home">Course complete ✓</button>` : ""}` +
         `<button data-act="home">All lessons</button><button data-act="exit">Exit</button></div></div>`;
-      if (html !== lastHtml) { container.innerHTML = html; lastHtml = html; }
+      if (html !== lastHtml) {
+        container.innerHTML = html; lastHtml = html;
+        // the live equations sit in the card, right under the lesson's goal
+        const goal = container.querySelector(".lc-goal");
+        if (vizEl && goal) goal.after(vizEl);
+      }
       if (vizEl && L.viz) { const v = L.viz(api, mem); if (v !== lastViz) { vizEl.innerHTML = v; lastViz = v; } }
     }
     const onClick = (e) => {
@@ -515,9 +503,9 @@ FC.lessons = (function () {
       destroy() {
         alive = false;
         container.removeEventListener("click", onClick);
+        if (vizEl) { vizEl.innerHTML = ""; vizEl.hidden = true; container.after(vizEl); }
         container.innerHTML = "";
         container.hidden = true;
-        if (vizEl) { vizEl.innerHTML = ""; vizEl.hidden = true; }
         api.fx.clear();
         if (api.allowControls) api.allowControls(null); // every control back outside the lessons
       },
