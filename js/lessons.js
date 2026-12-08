@@ -113,12 +113,15 @@ FC.lessons = (function () {
   const m0Front = (b) => b.part !== "back cylinder"; // Model 0: the front cylinder carries the leg
   const catFront = (b) => b.r[0] >= 0; // a cat's front half: the parts ahead of the centre of mass (as the live plots split it)
   const wTxt = (x) => (Math.abs(x) < 0.5 ? "0" : f(x));
-  // conservation, as angular velocities (lessons 6, 8, 9)
-  const consEq = (st, inA) => {
-    const [a, b] = groups(st, inA);
-    return eqBox(`${VI}<sub>f</sub><var>ω</var><sub>f</sub> = −${VI}<sub>b</sub><var>ω</var><sub>b</sub>`,
-      `${f(a.I * 1e3, 1)} × ${wTxt(a.w)}°/s = −${f(b.I * 1e3, 1)} × ${wTxt(b.w)}°/s <small>(${VI} in 10⁻³ kg·m²; f = front half, b = back half)</small>`);
+  const catBody = (b) => !/leg/.test(b.part || ""); // a cat's body (everything but the legs), as the live plots split it
+  // conservation, as angular velocities: front vs back (lesson 8), or body vs legs (lessons 6 and 9, where a bend and
+  // sweep trades its angular momentum between the body and the legs)
+  const consEq = (st, inA, sub = ["f", "b"], names = "f = front half, b = back half") => {
+    const [a, b] = groups(st, inA), [p, q] = sub;
+    return eqBox(`${VI}<sub>${p}</sub><var>ω</var><sub>${p}</sub> = −${VI}<sub>${q}</sub><var>ω</var><sub>${q}</sub>`,
+      `${f(a.I * 1e3, 1)} × ${wTxt(a.w)}°/s = −${f(b.I * 1e3, 1)} × ${wTxt(b.w)}°/s <small>(${VI} in 10⁻³ kg·m²; ${names})</small>`);
   };
+  const bodyLegsEq = (st) => consEq(st, catBody, ["body", "legs"], "about the long axis");
   // conservation, as turn angles (lessons 3, 4, 5)
   const angleEq = (st, inA) => {
     const [a, b] = groups(st, inA);
@@ -316,7 +319,7 @@ FC.lessons = (function () {
           status: (api) => `bend ${f(api.game.shape.bend / deg)}°`,
           check(api, mem) { if (!near0(api.game.shape.bend)) return false; mem.turn = rolled(api) - mem.r0; return true; } },
       ],
-      viz: (api) => consEq(live(api), catFront),
+      viz: (api) => bodyLegsEq(live(api)),
       takeaway: (api, mem) => `One sweep of the bent spine turned the cat <b>${f(mem.lap)}°</b>, ${(mem.lap / 64).toFixed(1)}× the 64° of a whole tuck-and-turn cycle in lesson 5 (a fuller bend turns even more),
         and in a single smooth move. As the bend sweeps one way round, the whole body rolls the other way. That's why cats that can bend land from much lower drops.`,
     },
@@ -333,7 +336,7 @@ FC.lessons = (function () {
           begin: beginLandings,
           check(api, mem) { const ok = newLandings(api, mem).find((x) => x.model === "B" && !x.demo && x.worst < 45); if (ok) mem.l = ok; return !!ok; } },
       ],
-      viz: (api) => consEq(live(api), catFront),
+      viz: (api) => bodyLegsEq(live(api)),
       takeaway: (api, mem) => `You landed with your feet ${f(mem.l.worst)}° from straight down after a ${f(mem.l.height)} m drop, using only changes of shape:
         your total angular momentum stayed zero the whole way down. That's the whole course: inertia, zero angular momentum, loops that add up, and a
         bent spine that turns a cat over in one sweep.`,
