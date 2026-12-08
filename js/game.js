@@ -1396,7 +1396,7 @@
     const st = FC.physics.state(game.model, game.shape, game.sdot || {});
     // the pair the plot is showing, each part's centre of mass in the world, and its arrow along ±x̂ (or ±ŷ when a
     // lesson measures the momentum about the side-to-side axis, like the inertia lesson's leg swing)
-    const ax = plots.focus && plots.focus.Laxis === 1 ? 1 : 0, legW = plots.legName || "legs";
+    const ax = plots.pairL && plots.pairL.endsWith("Y") ? 1 : 0, legW = plots.legName || "legs";
     const pair = plots.pair || "fb", names = pair === "fb" ? ["L front", "L back"] : pair === "bt" ? ["L body", "L tail"] : ["L body", `L ${legW}`];
     const inPart = (b, i) => (pair === "fb" ? (b.r[0] >= 0) === (i === 0) : pair === "bt" ? (b.part === "tail") === (i === 1)
       : /leg/.test(b.part || "") === (i === 1));
@@ -1505,7 +1505,7 @@
     autoLoop(moves, n = 1) { for (let i = 0; i < n; i++) autoQueue.push(...moves.map((m) => m.slice())); },
     autoBusy: () => !!autoCur || autoQueue.length > 0,
     // Which pair of parts the live plots compare, and the momentum's axis (Laxis 1 = ŷ); cleared with the lesson.
-    plotFocus(focus) { if (plots) plots.focus = focus; },
+    plotFocus(focus) { if (plots) { plots.focus = focus; plots.lessonPick = null; } },
     // Only the body controls a lesson needs (keys, e.g. ["psi"]; [] = none, null = all): the rest are
     // hidden in the panel and on the thumb pad and ignore their keys. With none, "Your body" is hidden.
     allowControls(list) {
@@ -1518,7 +1518,7 @@
       ghost: (on) => renderer.setGhost(on), line: (a, b) => renderer.setLine(a, b),
       glow: (i) => renderer.setGlow(i), ring: (on) => renderer.setRing(on), oneBody: (on) => renderer.setOneBody(on),
       arrows: (on) => (momentumArrows = !!on),
-      clear: () => { renderer.clearFx(); momentumArrows = false; if (plots) plots.focus = null; autoQueue = []; },
+      clear: () => { renderer.clearFx(); momentumArrows = false; if (plots) { plots.focus = null; plots.lessonPick = null; } autoQueue = []; },
     },
   };
   let lesson = null;

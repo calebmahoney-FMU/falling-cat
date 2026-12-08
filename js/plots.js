@@ -60,8 +60,12 @@ FC.Plots = class {
     try { this.choice = localStorage.getItem("fallingcat.plotPair") || "auto"; } catch (e) { this.choice = "auto"; }
     this.pairSel.value = this.choice;
     this.pairSel.addEventListener("change", () => {
-      this.choice = this.pairSel.value;
-      try { localStorage.setItem("fallingcat.plotPair", this.choice); } catch (e) { /* private mode: not kept */ }
+      // In a lesson the menu starts on the lesson's pair; another pick holds for that lesson only (not saved).
+      if (this.focus && this.focus.pair) this.lessonPick = this.pairSel.value;
+      else {
+        this.choice = this.pairSel.value;
+        try { localStorage.setItem("fallingcat.plotPair", this.choice); } catch (e) { /* private mode: not kept */ }
+      }
       this.pairSel.blur();
     });
     this.allBtn = container.querySelector(".pl-all");
@@ -86,17 +90,16 @@ FC.Plots = class {
 
   // The pair menu: Auto names the pair it picked; Body · tail only on a cat with a tail; a lesson that fixes the
   // pair shows it and locks the menu. Updated only when something changes.
-  syncPicker(hasTail, auto, fixed) {
-    const sel = this.pairSel, leg = this.legName || "legs", key = [hasTail, auto, fixed, leg, this.choice].join("|");
+  syncPicker(hasTail, auto, lessonPair, pick) {
+    const sel = this.pairSel, leg = this.legName || "legs", key = [hasTail, auto, lessonPair, leg, pick].join("|");
     if (key === this.pickKey) return;
     this.pickKey = key;
     const nm = { fb: "Front · back", bl: `Body · ${leg}`, bt: "Body · tail" };
     sel.options[0].textContent = `Auto (${nm[auto].toLowerCase()})`;
     sel.options[2].textContent = nm.bl;
     sel.options[3].hidden = sel.options[3].disabled = !hasTail;
-    sel.disabled = !!fixed;
-    sel.value = fixed || (this.choice === "bt" && !hasTail ? "auto" : this.choice);
-    sel.title = fixed ? "This lesson sets which two parts the plots compare"
+    sel.value = pick === "bt" && !hasTail ? "auto" : pick;
+    sel.title = lessonPair ? "Which two parts of the body the plots compare. The lesson starts on the pair it is about; pick another to compare"
       : "Which two parts of the body the plots compare. Auto: whichever pair is trading the most angular momentum";
   }
 
@@ -132,14 +135,17 @@ FC.Plots = class {
     const hasTail = S.some((p) => p.I.bt && p.I.bt[1] > 0);
     const bt = hasTail ? size("bt") : 0, auto0 = size("bl") > 1.5 * size("fb") ? "bl" : "fb";
     const auto = bt > 1.5 * size(auto0) ? "bt" : auto0;
-    const chosen = this.choice !== "auto" && (this.choice !== "bt" || hasTail) ? this.choice : null;
-    const k = (this.pair = F.pair || chosen || auto); // remembered for the markers on the body
-    this.syncPicker(hasTail, auto, F.pair);
-    const kL = (this.pairL = F.Laxis === 1 ? k + "Y" : k), totalKey = F.Laxis === 1 ? "totalY" : "total";
+    // a lesson's pair is the default (the menu can still pick another for that lesson); otherwise the saved menu choice
+    const pick = F.pair ? this.lessonPick || F.pair : this.choice;
+    const chosen = pick !== "auto" && (pick !== "bt" || hasTail) ? pick : null;
+    const k = (this.pair = chosen || auto); // remembered for the markers on the body
+    this.syncPicker(hasTail, auto, F.pair, pick);
+    const yAx = F.Laxis === 1 && k === F.pair; // the lesson's other momentum axis goes with its own pair only
+    const kL = (this.pairL = yAx ? k + "Y" : k), totalKey = yAx ? "totalY" : "total";
     const names = k === "fb" ? ["front", "back"] : k === "bt" ? ["body", "tail"] : ["body", this.legName || "legs"];
     const cols = k === "fb" ? [C.front, C.back] : k === "bt" ? [C.front, C.tail] : [C.front, C.legs];
     const unitL = this.legends.L.el.parentElement.querySelector(".pl-unit");
-    const uText = F.Laxis === 1 ? "about ŷ, the leg's hinge axis" : "";
+    const uText = yAx ? "about ŷ, the leg's hinge axis" : "";
     if (unitL.textContent !== uText) unitL.textContent = uText;
     // Moment of inertia: from 0 up, in 10⁻³ kg·m².
     this.legend("I", names, cols, false);

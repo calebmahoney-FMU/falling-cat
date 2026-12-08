@@ -186,6 +186,7 @@ FC.lessons = (function () {
     },
     {
       id: 2, title: "Zero angular momentum", tagline: "Twist one half: the other turns back.",
+      plots: { pair: "fb" }, // the graphs start on front vs back: the halves twist against each other
       controls: ["psi"], // body controls this lesson needs
       goal: "Twist the front half and watch what the back half does.", math: "momentum",
       // The leg has its real mass (0.3 kg), as drawn: the front half (cylinder + leg) is harder to turn than the back.
@@ -217,6 +218,7 @@ FC.lessons = (function () {
     },
     {
       id: 3, title: "A loop makes a turn", tagline: "Same moves in a loop: the whole body turns.",
+      plots: { pair: "fb" }, // the graphs start on front vs back: the loop is the halves twisting with the leg folded
       controls: ["alpha", "psi"], // body controls this lesson needs
       goal: "Get back to the starting shape, but turned.", math: "geometry",
       setup(api) { api.useModel0(0.3); api.fx.ghost(true); },
@@ -237,6 +239,7 @@ FC.lessons = (function () {
     },
     {
       id: 4, title: "Turns add up", tagline: "Repeat the loop: each one adds the same turn.",
+      plots: { pair: "fb" }, // the graphs start on front vs back, as in lesson 3
       controls: ["alpha", "psi"], // body controls this lesson needs
       goal: "Do the loop three times. Bigger loops (fold 90°, twist 180°) turn more.", math: "geometry",
       setup(api) { api.useModel0(0.3); api.fx.ghost(true); },
@@ -258,6 +261,7 @@ FC.lessons = (function () {
     },
     {
       id: 5, title: "Same trick on a cat", tagline: "Tucked legs do the leg's job. No gravity yet.",
+      plots: { pair: "fb" }, // the graphs start on front vs back: the tucked half turns further
       controls: ["twist", "front", "back"], // body controls this lesson needs
       goal: "Turn model A from upside down to feet-down, floating with no clock.", math: "tuck-turn",
       setup(api, mem) {
@@ -292,6 +296,7 @@ FC.lessons = (function () {
     },
     {
       id: 6, title: "Bend and sweep (model B)", tagline: "Bend the spine and sweep the bend around. No gravity yet.",
+      plots: { pair: "bl" }, // the graphs start on body vs legs: in a bend and sweep they carry most of the angular momentum
       controls: ["bend", "dir"], // body controls this lesson needs
       goal: "Turn model B over with one sweep of a bent spine, floating with no clock.", math: "bend-twist",
       setup(api, mem) {
@@ -318,6 +323,7 @@ FC.lessons = (function () {
     // ---------------------------------------------------------------- the cats, landing
     {
       id: 9, title: "Put it together (model B)", tagline: "A real drop: bend, sweep, land.",
+      plots: { pair: "bl" }, // the graphs start on body vs legs, as in lesson 6
       controls: ["bend", "dir", "front", "back"], // body controls this lesson needs
       goal: "Turn model B over while falling and land on your feet.", math: "bend-twist",
       setup(api) { api.start({ model: "B", mode: "free", inputs: { start: "upside", height: 3, speed: 0.15, "air-on": true, "coach-on": true } }); api.fx.ring(true); },
@@ -334,6 +340,7 @@ FC.lessons = (function () {
     },
     {
       id: 7, title: "Landing", tagline: "Same drop, two cats: soft vs hard.",
+      plots: { pair: "bl" }, // the graphs start on body vs legs: model C's reflex works mostly through its legs
       controls: [], // body controls this lesson needs
       goal: "Compare landing on folding knees with landing on rigid legs.", math: "landing",
       setup(api) { api.start({ model: "C", mode: "watch", inputs: { gravity: "earth", roll: 180, pitch: 0, delay: 60, strategy: "reflex", height: 3, speed: 0.3, "air-on": true } }); },
@@ -361,6 +368,7 @@ FC.lessons = (function () {
     },
     {
       id: 8, title: "The flexible spine (model D)", tagline: "Front half first: ready in time.",
+      plots: { pair: "fb" }, // the graphs start on front vs back: model D turns its front half first
       controls: [], // body controls this lesson needs
       goal: "Land perfectly from just 0.5 m.", math: "moves",
       setup(api) { api.start({ model: "D", mode: "watch", inputs: { gravity: "earth", roll: 180, pitch: 0, delay: 0, strategy: "reflex", height: 0.5, speed: 0.3, "air-on": true } }); },
@@ -442,6 +450,7 @@ FC.lessons = (function () {
     container.classList.toggle("folded", matchMedia("(max-width: 760px)").matches); // phones: one line, tap to open
     api.fx.clear();
     L.setup && L.setup(api, mem);
+    if (L.plots && api.plotFocus) api.plotFocus(L.plots); // the graphs start on the pair this lesson is about
     if (api.allowControls) api.allowControls(L.controls ?? null); // only the body controls this lesson needs
     L.steps[0].begin && L.steps[0].begin(api, mem);
     if (vizEl) vizEl.hidden = !L.viz;
