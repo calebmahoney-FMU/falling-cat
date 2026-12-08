@@ -786,7 +786,15 @@ FC.Renderer = class {
     }
     if (this.cat.ring) this.cat.ring.g.visible = !!on;
   }
-  clearFx() { this.setGhost(false); this.setLine(null); this.setGlow(null); this.setRing(false); }
+  // Model 0: draw both cylinders in the front one's colour, as one body (lesson 1 is about the body and the leg,
+  // not front and back). Off: each cylinder gets its own colour back.
+  setOneBody(on) {
+    if (!this.cat || this.cat.kind !== "model0") return;
+    const [a, b] = this.cat.meshes;
+    if (!b.userData.ownMat) b.userData.ownMat = b.material;
+    b.material = on ? a.material : b.userData.ownMat;
+  }
+  clearFx() { this.setGhost(false); this.setLine(null); this.setGlow(null); this.setRing(false); this.setOneBody(false); }
 
   // Arrows from the body's centre of mass (world-frame vectors), rescaled so the largest recent one is
   // about 0.35 m long. list: [{ v: [x, y, z], color }] or null to hide.

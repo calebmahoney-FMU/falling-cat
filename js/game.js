@@ -1516,7 +1516,7 @@
     // visual aids on the scene (no effect on the physics)
     fx: {
       ghost: (on) => renderer.setGhost(on), line: (a, b) => renderer.setLine(a, b),
-      glow: (i) => renderer.setGlow(i), ring: (on) => renderer.setRing(on),
+      glow: (i) => renderer.setGlow(i), ring: (on) => renderer.setRing(on), oneBody: (on) => renderer.setOneBody(on),
       arrows: (on) => (momentumArrows = !!on),
       clear: () => { renderer.clearFx(); momentumArrows = false; if (plots) plots.focus = null; autoQueue = []; },
     },

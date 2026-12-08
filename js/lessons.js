@@ -150,14 +150,14 @@ FC.lessons = (function () {
   const LESSONS = [
     // ---------------------------------------------------------------- Model 0
     {
-      id: 1, title: "Inertia", tagline: "Fold the leg: the body gets easier to spin.",
+      id: 1, title: "Inertia", tagline: "Fold the leg: the moment of inertia drops.",
       controls: ["alpha"], // body controls this lesson needs
-      goal: "Make the body easier to spin about its long axis.", math: "inertia",
+      goal: "Fold the leg and watch the moment of inertia about the long axis.", math: "inertia",
       // The live plots compare the leg with the body (both cylinders). Folding the leg swings it about its hinge,
       // the body's side-to-side axis ŷ, so the angular momentum plot shows that axis (the body tips the other way);
       // the moment of inertia plot stays about the long axis, the axis this lesson is about.
       setup(api, mem) {
-        api.useModel0(0.3); api.fx.ghost(true); const st = api.st; mem.J0 = st.J[0]; mem.d0 = Math.hypot(st.bodies[2].r[1], st.bodies[2].r[2]);
+        api.useModel0(0.3); api.fx.ghost(true); api.fx.oneBody(true); const st = api.st; mem.J0 = st.J[0]; mem.d0 = Math.hypot(st.bodies[2].r[1], st.bodies[2].r[2]);
         if (api.plotFocus) api.plotFocus({ pair: "bl", Laxis: 1 });
       },
       steps: [
@@ -174,15 +174,15 @@ FC.lessons = (function () {
       },
       viz(api, mem) {
         const st = api.st, j = st.J[0], leg = st.bodies[2], d = Math.hypot(leg.r[1], leg.r[2]), own = leg.IC[0];
-        return viz.meter("How hard to spin about the long axis", j / mem.J0,
+        return viz.meter("Moment of inertia about the long axis", j / mem.J0,
           `${f(100 * (j / mem.J0 - 1))}% · leg ${f(100 * d)} cm from the axis (dashed line)`) +
           eqBox(`${VI} = Σ (${VI}<sub>own</sub> + <var>m d</var>²)`,
             `Leg: ${f(own * 1e3, 2)} + ${leg.m.toFixed(2)} kg × (${d.toFixed(3)} m)² = ${f(own * 1e3, 2)} + ${f(leg.m * d * d * 1e3, 2)} = <b>${f(IxOf(leg) * 1e3, 2)}</b>`,
-            `Whole body: ${VI} = <b>${f(j * 1e3, 2)}</b> <small>(${VI} in 10⁻³ kg·m², about the long axis)</small>`);
+            `Body + leg: ${VI} = <b>${f(j * 1e3, 2)}</b> <small>(${VI} in 10⁻³ kg·m², about the long axis)</small>`);
       },
-      takeaway: (api, mem) => `Folding the leg moved its mass from ${f(100 * mem.d0)} cm to ${f(100 * mem.d1)} cm from the axis, and the body became
-        <b>${f(100 * (1 - mem.J1 / mem.J0))}% easier</b> to spin about it. Mass close to an axis barely counts, so a cat can change how easily each half
-        spins just by tucking its legs.`,
+      takeaway: (api, mem) => `Folding the leg moved its mass from ${f(100 * mem.d0)} cm to ${f(100 * mem.d1)} cm from the long axis, and the moment of
+        inertia of body + leg about that axis dropped <b>${f(100 * (1 - mem.J1 / mem.J0))}%</b>. Each bit of mass counts as <var>m d</var>², so mass close
+        to an axis barely counts: tucking a leg in makes the moment of inertia much smaller.`,
     },
     {
       id: 2, title: "Zero angular momentum", tagline: "Twist one half: the other turns back.",
