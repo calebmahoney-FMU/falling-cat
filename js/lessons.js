@@ -196,16 +196,14 @@ FC.lessons = (function () {
         { text: "Untwist: <var>ψ</var> back to 0.", status: (api) => `ψ = ${f(api.s.psi / deg)}°`,
           check(api, mem) { if (!near0(api.s.psi)) return false; mem.back = FC.m3.v.norm(api.net()); return true; } },
       ],
-      // Angular momentum along the body: the front half is the front cylinder plus the leg hinged to it (bodies 0 and 2).
+      // The live equation: the front half is the front cylinder plus the leg hinged to it (bodies 0 and 2).
       viz(api, mem) {
         const b = api.st.bodies, a = (b[0].L[0] + b[2].L[0]) * 1e3, c = b[1].L[0] * 1e3;
-        mem.scale = Math.max((mem.scale || 0.5) * 0.995, Math.abs(a), Math.abs(c));
         // I about the long axis through the centre of mass; ω = L/I (°/s): I_f ω_f = −I_b ω_b, live
         const Ix = (k) => (b[k].IC ? b[k].IC[0] : 0) + b[k].m * (b[k].r[1] * b[k].r[1] + b[k].r[2] * b[k].r[2]);
         const If = (Ix(0) + Ix(2)) * 1e3, Ib = Ix(1) * 1e3, wf = If ? a / If / deg : 0, wb = Ib ? c / Ib / deg : 0;
         const w = (x) => (Math.abs(x) < 0.5 ? "0" : f(x));
-        return viz.balance(a, c, mem.scale, ["front + leg", "back"]) +
-          eqBox(`${VI}<sub>f</sub><var>ω</var><sub>f</sub> = −${VI}<sub>b</sub><var>ω</var><sub>b</sub>`,
+        return eqBox(`${VI}<sub>f</sub><var>ω</var><sub>f</sub> = −${VI}<sub>b</sub><var>ω</var><sub>b</sub>`,
             `${f(If, 2)} × ${w(wf)}°/s = −${f(Ib, 2)} × ${w(wb)}°/s <small>(${VI} in 10⁻³ kg·m²; f = front + leg, b = back)</small>`);
       },
       // The halves turn opposite ways about the shared axis; together they make up the twist ψ.
