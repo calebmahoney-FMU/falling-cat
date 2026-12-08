@@ -59,6 +59,13 @@ FC.lessons = (function () {
     const [sa, sp] = mem.signs || [1, 1];
     return [["alpha", 90 * deg * sa], ["psi", 180 * deg * sp], ["alpha", 0], ["psi", 0]];
   };
+  // Lesson 5's loop for model A: tuck the front legs (back spread), twist all the way, swap legs, untwist.
+  // It twists the way you already twisted, if you have, so repeated loops keep turning the cat the same way.
+  const catLoop = (api, mem) => {
+    const tw = api.game.shape.twist;
+    if (!mem.twSign) mem.twSign = Math.abs(tw) > 5 * deg ? Math.sign(tw) : 1;
+    return [["front", 0], ["back", 1], ["twist", 180 * deg * mem.twSign], ["front", 1], ["back", 0], ["twist", 0]];
+  };
   function loopStep(k) {
     return {
       text: `Loop ${k}: fold, twist, unfold, untwist.`,
@@ -272,6 +279,12 @@ FC.lessons = (function () {
         { text: "Repeat, following the coach, until your feet point down.", short: "Repeat until your feet point down.",
           status: (api) => `${f(180 - rolled(api))}° to go`,
           check: (api) => rolled(api) >= 160 && Math.abs(api.game.shape.twist) < 2 * TOL },
+      ],
+      // Buttons that run full loops for you (tuck front, twist all the way, swap legs, untwist) at a steady pace,
+      // as lesson 4's do. They count like hand-made loops.
+      actions: [
+        { label: "Do one loop", run: (api, mem) => api.autoLoop(catLoop(api, mem), 1) },
+        { label: "Do 3 loops", run: (api, mem) => api.autoLoop(catLoop(api, mem), 3) },
       ],
       // the half with tucked legs (the light one) glows
       frame(api) { const s = api.game.shape; api.fx.glow(Math.abs(s.front - s.back) > 0.4 ? (s.front < s.back ? 0 : 1) : null); },
