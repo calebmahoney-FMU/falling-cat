@@ -150,7 +150,7 @@ FC.lessons = (function () {
       // the body's side-to-side axis ŷ, so the angular momentum plot shows that axis (the body tips the other way);
       // the moment of inertia plot stays about the long axis, the axis this lesson is about.
       setup(api, mem) {
-        api.useModel0(0.3); const st = api.st; mem.J0 = st.J[0]; mem.d0 = Math.hypot(st.bodies[2].r[1], st.bodies[2].r[2]);
+        api.useModel0(0.3); api.fx.ghost(true); const st = api.st; mem.J0 = st.J[0]; mem.d0 = Math.hypot(st.bodies[2].r[1], st.bodies[2].r[2]);
         if (api.plotFocus) api.plotFocus({ pair: "bl", Laxis: 1 });
       },
       steps: [
