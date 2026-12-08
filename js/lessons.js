@@ -182,7 +182,7 @@ FC.lessons = (function () {
       controls: ["psi"], // body controls this lesson needs
       goal: "Twist the front half and watch what the back half does.", math: "momentum",
       // The leg has its real mass (0.3 kg), as drawn: the front half (cylinder + leg) is harder to turn than the back.
-      setup(api) { api.useModel0(0.3); api.fx.ghost(true); api.fx.arrows(true); },
+      setup(api) { api.useModel0(0.3); api.fx.ghost(true); },
       steps: [
         { text: "Twist: <var>ψ</var> to +90° or more.", status: (api) => `ψ = ${f(api.s.psi / deg)}°`,
           check(api, mem) { if (!atLeast(api.s.psi, 90) || !near0(api.s.beta)) return false; mem.psi = api.s.psi; mem.net = api.net()[0]; return true; } },
